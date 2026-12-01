@@ -286,6 +286,12 @@ def submit_answer(req: AnswerRequest):
         time_taken_sec  = req.time_taken_sec,
     )
 
+    try:
+        from app.features.dashboard.service import snapshot_adaptive_session
+        snapshot_adaptive_session(req.student_id, req.session_id, req.practice_category)
+    except Exception:
+        pass
+
     # Get next question -- same practice_category session.
     selector = get_selector()
     next_q   = selector.select_question(req.student_id, req.practice_category)

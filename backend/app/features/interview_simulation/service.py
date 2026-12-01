@@ -6,11 +6,11 @@ from .llm import generate_question, generate_feedback, generate_final_report
 from .config import NUM_QUESTIONS
 from . import session_store, emotion_analyzer
 
-async def start_session(resume_file, job_description: str, domain: str):
+async def start_session(resume_file, job_description: str, domain: str, student_id: str | None = None):
     raw = await resume_file.read()
     resume_text = extract_resume_text(raw, resume_file.filename)
 
-    session_id = session_store.create_session(resume_text, job_description, domain)
+    session_id = session_store.create_session(resume_text, job_description, domain, student_id=student_id)
     session = session_store.get_session(session_id)
 
     intro = (
@@ -123,10 +123,26 @@ async def get_final_report(session_id: str):
 
     dominants = [e["dominant"] for e in session["all_emotions"]]
     overall = max(set(dominants), key=dominants.count) if dominants else "Neutral"
+    emotion_summary = {"overall_dominant": overall, "per_question": session["all_emotions"]}
+
+    student_id = session.get("student_id")
+    if student_id:
+        try:
+            from app.features.dashboard.service import record_interview
+            ctx = session.get("context") or {}
+            record_interview(
+                student_id,
+                ctx.get("domain") or "",
+                ctx.get("job_description") or "",
+                final_report,
+                emotion_summary,
+            )
+        except Exception:
+            pass
 
     return {
         "finalReport": final_report,
-        "emotionSummary": {"overall_dominant": overall, "per_question": session["all_emotions"]},
+        "emotionSummary": emotion_summary,
     }
 
 # Uncomment this to use edge TTS for TTS

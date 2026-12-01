@@ -126,6 +126,20 @@ button.primary:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  padding: 0.55em 1.1em;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 button.subtle {
   background: transparent;
   border-color: transparent;

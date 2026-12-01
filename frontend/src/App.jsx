@@ -4,7 +4,7 @@ import ProtectedRoute from "./shared/auth/ProtectedRoute";
 import Layout from "./shared/components/Layout";
 import Login from "./features/auth/Login";
 import Signup from "./features/auth/Signup";
-import Dashboard from "./features/adaptive-aptitude/Dashboard";
+import Dashboard from "./features/dashboard/Dashboard";
 import Practice from "./features/adaptive-aptitude/Practice";
 import InterviewPage from "./features/interview-simulation/InterviewPage";
 import JobsPage from "./features/job-recommendation/JobsPage";

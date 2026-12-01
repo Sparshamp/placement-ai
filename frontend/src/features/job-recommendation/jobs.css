@@ -66,6 +66,7 @@
   color: var(--text);
   padding: 0.55em 1.1em;
   font-weight: 500;
+  cursor: pointer;
 }
 
 .primary-link {

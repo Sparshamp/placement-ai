@@ -7,9 +7,10 @@ export default function SkillGapAnalysis({ analysis, onClose }) {
 
   const { focusTrack, learningPath, repeatedGaps, closestRoles, jobBreakdown, explanation } = analysis;
   const noteBySkill = Object.fromEntries((learningPath || []).map((step) => [step.skill, step]));
+  const isAiCoaching = Boolean(explanation?.usedLlm);
   const sequence = explanation?.strategicLearningSequence?.length
     ? explanation.strategicLearningSequence
-    : (learningPath || []).map((step) => step.skill);
+    : (learningPath || []).slice(0, 5).map((step) => step.skill);
 
   return (
     <div className="card skill-gap">
@@ -58,14 +59,14 @@ export default function SkillGapAnalysis({ analysis, onClose }) {
                 <li key={skill}>
                   <div className="skill-gap-path-title">
                     <strong>{skill}</strong>
-                    {step?.category && <span className="faint"> · {step.category}</span>}
-                    {step?.readiness && (
+                    {!isAiCoaching && step?.category && <span className="faint"> · {step.category}</span>}
+                    {!isAiCoaching && step?.readiness && (
                       <span className={`readiness readiness--${step.readiness}`}>
                         {step.readiness.replace("_", " ")}
                       </span>
                     )}
                   </div>
-                  {step?.note && <p className="muted">{step.note}</p>}
+                  {!isAiCoaching && step?.note && <p className="muted">{step.note}</p>}
                 </li>
               );
             })}
@@ -77,7 +78,7 @@ export default function SkillGapAnalysis({ analysis, onClose }) {
         <>
           <h3>Skills blocking multiple roles</h3>
           <ul className="skill-gap-chips">
-            {repeatedGaps.map((gap) => (
+            {repeatedGaps.filter((gap) => gap.blocksRoles > 1).slice(0, 5).map((gap) => (
               <li key={gap.skill}>
                 <strong>{gap.skill}</strong>
                 <span className="faint">

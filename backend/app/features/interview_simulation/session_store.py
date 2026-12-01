@@ -3,9 +3,10 @@ import uuid
 
 _sessions: dict[str, dict] = {}
 
-def create_session(resume_text, job_description, domain) -> str:
+def create_session(resume_text, job_description, domain, student_id=None) -> str:
     session_id = str(uuid.uuid4())
     _sessions[session_id] = {
+        "student_id": student_id,
         "context": {"resume": resume_text, "job_description": job_description, "domain": domain},
         "all_qa": [],
         "all_emotions": [],

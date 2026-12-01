@@ -255,6 +255,7 @@ def generate_tailored(session_id: str, job_index: int) -> dict:
         ),
         "focus": artifact.get("ats_focus") or rec.get("matching_skills") or [],
         "tailoredFromOriginal": True,
+        "usedLlm": bool(artifact.get("used_llm")),
         "downloadPath": f"/api/job-recommendation/sessions/{session_id}/jobs/{job_index}/tailored-resume.docx",
         "_docx_path": artifact.get("docx_path") or "",
     }
