@@ -3,6 +3,7 @@ import { apiGet, apiPost, ApiError } from "./api";
 import QuestionCard from "./components/QuestionCard";
 import MasteryRing from "./components/MasteryRing";
 import ReviewPanel from "./components/ReviewPanel";
+import RecentActivity from "./components/RecentActivity";
 import { useAuth } from "../../shared/auth/AuthContext";
 
 export default function Practice() {
@@ -221,6 +222,7 @@ export default function Practice() {
         >
           Start Session
         </button>
+        <RecentActivity />
       </div>
     );
   }

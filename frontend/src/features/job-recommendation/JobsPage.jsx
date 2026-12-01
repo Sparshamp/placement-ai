@@ -6,7 +6,6 @@ import TailoredResume from "./components/TailoredResume";
 import { jobsApi } from "./api";
 import "./jobs.css";
 import SkillGapAnalysis from "./components/SkillGapAnalysis";
-import RecentActivity from "./components/RecentActivity";
 
 export default function JobsPage() {
   const [loading, setLoading] = useState(false);
@@ -147,8 +146,6 @@ export default function JobsPage() {
           onClose={() => setTailored(null)}
         />
       )}
-
-      {!skillGap && !tailored && <RecentActivity />}
     </div>
   );
 }

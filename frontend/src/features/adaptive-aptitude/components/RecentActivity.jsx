@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { dashboardApi } from "../../dashboard/api";
+import "./RecentActivity.css";
 
 function formatWhen(iso) {
   if (!iso) return "";
@@ -31,22 +32,22 @@ export default function RecentActivity() {
   }, []);
 
   return (
-    <section className="jobs-activity" aria-labelledby="recent-activity-title">
+    <section className="practice-activity" aria-labelledby="practice-activity-title">
       <div className="review-header">
         <div>
-          <p className="jobs-activity-kicker">Answer log</p>
-          <h2 id="recent-activity-title">Recent activity</h2>
+          <p className="practice-activity-kicker">Answer log</p>
+          <h2 id="practice-activity-title">Recent activity</h2>
         </div>
         <span className="faint">Latest 10</span>
       </div>
 
-      {status === "loading" && <p className="muted">Loading recent answers…</p>}
+      {status === "loading" && <p className="muted">Loading recent answers...</p>}
       {status === "error" && <p className="warning-text">Recent answers could not be loaded.</p>}
       {status === "ready" && history.length === 0 && (
         <p className="muted">Answers from practice sessions will appear here.</p>
       )}
       {status === "ready" && history.length > 0 && (
-        <div className="jobs-activity-scroll">
+        <div className="practice-activity-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -60,7 +61,7 @@ export default function RecentActivity() {
                 <tr key={`${item.timestamp}-${index}`}>
                   <td className="faint">{formatWhen(item.timestamp)}</td>
                   <td>{item.subject || item.topic}</td>
-                  <td className={item.correct ? "jobs-result-correct" : "jobs-result-incorrect"}>
+                  <td className={item.correct ? "practice-result-correct" : "practice-result-incorrect"}>
                     {item.correct ? "Correct" : "Incorrect"}
                   </td>
                 </tr>

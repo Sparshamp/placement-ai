@@ -1,0 +1,38 @@
+.practice-activity {
+  margin-top: 2rem;
+  padding-top: 0.85rem;
+  border-top: 2px solid var(--border);
+}
+
+.practice-activity-kicker {
+  margin: 0 0 0.35rem;
+  color: var(--accent-mastery);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.practice-activity .review-header h2 {
+  margin: 0;
+}
+
+.practice-activity-scroll {
+  max-height: 28rem;
+  overflow: auto;
+}
+
+.practice-activity-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+
+.practice-result-correct {
+  color: var(--accent-correct);
+}
+
+.practice-result-incorrect {
+  color: var(--accent-incorrect);
+}
