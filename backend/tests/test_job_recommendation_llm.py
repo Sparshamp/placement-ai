@@ -142,80 +142,77 @@ class ResumeTailoringTests(unittest.TestCase):
         self.assertIn("Built a Python API", payload["resume"]["raw_text"])
         self.assertIn("Maintain Python APIs", payload["job"]["job_description"])
 
-    def test_unverifiable_tailored_claim_is_rejected(self):
-        payload = {
-            "resume": {"raw_text": "Asha Rao\nBuilt a Python API for internal reporting.", "current_skills": ["Python"]},
-        }
-        result = {
-            "resume_markdown": "# Asha Rao\n\n## Experience\n- Led a team of 12 engineers.",
-            "ats_focus": ["Python"],
-            "tailoring_summary": "Reordered experience.",
-            "evidence": [{
-                "output_text": "Led a team of 12 engineers.",
-                "source_quote": "Built a Python API for internal reporting.",
-            }],
-        }
-        with self.assertRaisesRegex(RuntimeError, "could not be verified"):
-            resume_tailoring._validate_tailored_result(result, payload)
+    def test_invented_number_or_tool_in_a_rewrite_is_rejected(self):
+        source = "Built a Python API for internal reporting"
+        ok = "Built a Python API used for internal reporting"
+        self.assertEqual(resume_tailoring._check_rewrite(ok, source, min_overlap=0.5, max_words=40), "")
+        for bad in (
+            "Built a Python API for internal reporting, cutting load time by 40%",
+            "Built a Python API for internal reporting and deployed it on Kubernetes",
+        ):
+            self.assertNotEqual(resume_tailoring._check_rewrite(bad, source, min_overlap=0.5, max_words=40), "")
 
-    def test_source_backed_tailored_claim_is_accepted(self):
-        quote = "Built a Python API for internal reporting."
-        payload = {
-            "resume": {"raw_text": f"Asha Rao\n{quote}", "current_skills": ["Python"]},
-            "job": {"job_skills": ["Python", "Docker"]},
-        }
-        result = {
-            "resume_markdown": f"# Asha Rao\n\n## Experience\n- {quote}",
-            "ats_focus": ["Python"],
-            "tailoring_summary": "Moved the API achievement into focus.",
-            "evidence": [{"output_text": quote, "source_quote": quote}],
-        }
-        resume_tailoring._validate_tailored_result(result, payload)
+    def test_alias_wording_from_the_job_is_allowed(self):
+        source = "Built natural language processing models for reviews"
+        new = "Built NLP models for reviews"
+        self.assertEqual(resume_tailoring._check_rewrite(new, source, min_overlap=0.5, max_words=40), "")
 
-    def test_faithful_rewrite_is_accepted_and_new_tool_is_rejected(self):
-        quote = "Built a Python API for internal reporting."
-        payload = {
-            "resume": {"raw_text": f"Asha Rao\n{quote}", "current_skills": ["Python"]},
-            "job": {"job_skills": ["Python"]},
-        }
-        rewritten = "Built a Python API used for internal reporting."
-        accepted = {
-            "resume_markdown": f"# Asha Rao\n\n## Experience\n- {rewritten}",
-            "ats_focus": ["Python"],
-            "tailoring_summary": "Moved the API bullet above other sections.",
-            "evidence": [{"output_text": rewritten, "source_quote": quote}],
-        }
-        resume_tailoring._validate_tailored_result(accepted, payload)
+    def test_incomplete_trailing_sentence_is_dropped_not_copied(self):
+        text = "Data Scientist with 4 years of experience. Strong in NLP. Experienced at"
+        trimmed, changed = resume_tailoring._trim_incomplete(text)
+        self.assertTrue(changed)
+        self.assertEqual(trimmed, "Data Scientist with 4 years of experience. Strong in NLP.")
+        self.assertEqual(resume_tailoring._trim_incomplete("Complete sentence here.")[1], False)
 
-        invented = {
-            **accepted,
-            "resume_markdown": "# Asha Rao\n\n## Experience\n- Built a Python API and deployed it on Kubernetes.",
-            "evidence": [{
-                "output_text": "Built a Python API and deployed it on Kubernetes.",
-                "source_quote": quote,
-            }],
-        }
-        with self.assertRaisesRegex(RuntimeError, "could not be verified"):
-            resume_tailoring._validate_tailored_result(invented, payload)
+    def test_structure_separates_headers_bullets_and_details(self):
+        entries = resume_tailoring._parse_entries(
+            "Senior Data Scientist / Flipkart, Hyderabad\n"
+            "Led a team of 4 to build a recommender\n"
+            "Developed NLP models for customer review sentiment analysis using BERT and PyTorch\n"
+            "Fake News Detector\n"
+            "U-Net based model for lung X-ray segmentation using PyTorch\n"
+            "Tech used: Python, Flask"
+        )
+        self.assertEqual([e["header"] for e in entries], ["Senior Data Scientist / Flipkart, Hyderabad", "Fake News Detector"])
+        self.assertEqual(len(entries[0]["bullets"]), 2)
+        self.assertEqual(entries[1]["details"], ["Tech used: Python, Flask"])
 
-    def test_fallback_does_not_add_skills_only_found_in_job(self):
+    def test_tailoring_reorders_by_job_and_never_adds_skills_only_found_in_job(self):
         payload = {
             "resume": {
                 "raw_text": "Asha Rao\nPython developer.",
-                "sections": {"skills": "Python"},
+                "sections": {
+                    "other": "Asha Rao\nAsha Rao",
+                    "skills": "Excel\nPython",
+                    "experience": "Backend Developer / Acme\nMaintained Excel macros\nBuilt Python services",
+                },
                 "current_skills": ["Python", "React"],
+                "name": "Asha Rao",
             },
             "job": {
-                "title": "Frontend Engineer",
+                "title": "Backend Engineer",
                 "company": "Example Co",
+                "job_description": "Build Python services.",
                 "matching_skills": ["React"],
+                "job_skills": ["Python", "React"],
             },
         }
         result = resume_tailoring._heuristic_tailor(payload)
+        md = result["resume_markdown"]
 
-        self.assertIn("- Python", result["resume_markdown"])
-        self.assertNotIn("- React", result["resume_markdown"])
+        self.assertEqual(md.count("Asha Rao"), 1)                       # name not duplicated
+        self.assertLess(md.index("Python"), md.index("Excel"))          # job skill first
+        self.assertLess(md.index("Built Python services"), md.index("Maintained Excel macros"))
+        self.assertNotIn("React", md)                                   # job-only skill not added
         self.assertNotIn("React", result["ats_focus"])
+
+    def test_llm_outage_is_not_cached_as_a_final_result(self):
+        payload = {"resume": {"raw_text": "Asha Rao\nBuilt Python APIs", "sections": {"skills": "Python"}, "current_skills": ["Python"]},
+                   "job": {"title": "Dev", "job_skills": ["Python"]}}
+        with patch.object(resume_tailoring, "_ollama_chat", side_effect=resume_tailoring._LLMUnavailable("down")):
+            result = resume_tailoring._tailor(payload, "llama3")
+        self.assertTrue(result["_llm_unavailable"])
+        self.assertEqual(result["_llm_backend"], "deterministic")
 
 
 if __name__ == "__main__":
