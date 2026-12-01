@@ -50,10 +50,51 @@
   white-space: pre-wrap;
 }
 
-.tailored-preview {
-  max-height: 480px;
+.resume-sheet {
+  margin-top: 1rem;
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  max-height: 520px;
   overflow: auto;
-  white-space: pre-wrap;
+}
+
+.resume-sheet .resume-name {
+  margin: 0 0 0.2rem;
+  text-align: center;
+  font-family: var(--font-display);
+}
+
+.resume-sheet .resume-section {
+  margin: 1rem 0 0.35rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.resume-sheet .resume-role {
+  margin: 0.7rem 0 0.2rem;
+  font-weight: 600;
+}
+
+.resume-sheet ul {
+  margin: 0.25rem 0 0.4rem;
+  padding-left: 1.15rem;
+}
+
+.resume-sheet p {
+  margin: 0.25rem 0;
+  line-height: 1.5;
+}
+
+.resume-focus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0 0;
 }
 
 .button-link {
@@ -145,6 +186,21 @@
   color: var(--text-muted);
   font-size: 0.92rem;
   line-height: 1.55;
+}
+
+.skill-gap-evidence {
+  margin-bottom: 0.45rem !important;
+  color: var(--text) !important;
+  font-size: 0.84rem !important;
+}
+
+.skill-gap-fallback-note {
+  margin: 0.2rem 0 0.8rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 0.9rem;
 }
 
 .skill-gap-path {

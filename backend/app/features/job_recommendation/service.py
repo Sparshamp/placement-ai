@@ -310,8 +310,18 @@ def _to_skill_gap_response(session_id: str, grounded: dict, explanation: dict) -
         "explanation": {
             "headline": explanation.get("headline") or "",
             "summary": explanation.get("summary") or "",
-            "jobAdvice": explanation.get("job_advice") or [],
+            "jobAdvice": [
+                {
+                    "title": item.get("title") or "",
+                    "advice": item.get("advice") or "",
+                    "have": item.get("have") or [],
+                    "learn": item.get("learn") or [],
+                }
+                for item in (explanation.get("job_advice") or [])
+                if isinstance(item, dict)
+            ],
             "strategicLearningSequence": explanation.get("strategic_learning_sequence") or [],
+            "sequenceNotes": explanation.get("sequence_notes") or [],
             "closing": explanation.get("closing") or "",
             "usedLlm": bool(explanation.get("used_llm")),
             "backend": explanation.get("backend") or "grounded-fallback",

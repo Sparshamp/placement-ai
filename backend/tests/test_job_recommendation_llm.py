@@ -82,6 +82,42 @@ class SkillGapLlmTests(unittest.TestCase):
         self.assertEqual(len(payload["jobs"]), 2)
         self.assertIn("deploy services with Docker", payload["jobs"][0]["job_description"])
         self.assertIn("React, and CSS", payload["jobs"][1]["job_description"])
+        self.assertNotIn("note", payload["learning_path"][0])
+
+    def test_generic_office_skill_is_not_coached_for_an_engineering_role(self):
+        grounded = grounded_analysis()
+        grounded["job_breakdown"][0]["missing_skills"] = ["Docker", "Excel"]
+        grounded["job_breakdown"][0]["job_description"] += " Strong communication and Excel are a plus."
+        payload = skill_gap_llm._build_llm_payload(grounded)
+        flags = {
+            item["skill"]: item["stated_in_job_description"]
+            for item in payload["jobs"][0]["missing_skills"]
+        }
+        self.assertTrue(flags["Docker"])
+        self.assertFalse(flags["Excel"])
+        self.assertNotIn("Excel", [step["skill"] for step in payload["learning_path"]])
+
+    def test_role_advice_cannot_import_a_skill_from_another_job(self):
+        bad = {
+            "headline": "Prioritize the backend gap",
+            "summary": "Docker is the concrete gap in the backend description.",
+            "job_advice": [
+                {
+                    "title": "Backend Engineer",
+                    "advice": "Learn Angular before applying to this backend role this week.",
+                    "learn": ["Angular"],
+                },
+                {
+                    "title": "Frontend Engineer",
+                    "advice": "Develop React and CSS through a portfolio project for this interface role.",
+                    "learn": ["React", "CSS"],
+                },
+            ],
+            "strategic_learning_sequence": ["Docker", "React"],
+            "closing": "Build one small project that demonstrates the first skill.",
+        }
+        with self.assertRaisesRegex(RuntimeError, "does not support"):
+            skill_gap_llm._validate_llm_explanation(bad, grounded_analysis())
 
 
 class ResumeTailoringTests(unittest.TestCase):
@@ -135,6 +171,32 @@ class ResumeTailoringTests(unittest.TestCase):
             "evidence": [{"output_text": quote, "source_quote": quote}],
         }
         resume_tailoring._validate_tailored_result(result, payload)
+
+    def test_faithful_rewrite_is_accepted_and_new_tool_is_rejected(self):
+        quote = "Built a Python API for internal reporting."
+        payload = {
+            "resume": {"raw_text": f"Asha Rao\n{quote}", "current_skills": ["Python"]},
+            "job": {"job_skills": ["Python"]},
+        }
+        rewritten = "Built a Python API used for internal reporting."
+        accepted = {
+            "resume_markdown": f"# Asha Rao\n\n## Experience\n- {rewritten}",
+            "ats_focus": ["Python"],
+            "tailoring_summary": "Moved the API bullet above other sections.",
+            "evidence": [{"output_text": rewritten, "source_quote": quote}],
+        }
+        resume_tailoring._validate_tailored_result(accepted, payload)
+
+        invented = {
+            **accepted,
+            "resume_markdown": "# Asha Rao\n\n## Experience\n- Built a Python API and deployed it on Kubernetes.",
+            "evidence": [{
+                "output_text": "Built a Python API and deployed it on Kubernetes.",
+                "source_quote": quote,
+            }],
+        }
+        with self.assertRaisesRegex(RuntimeError, "could not be verified"):
+            resume_tailoring._validate_tailored_result(invented, payload)
 
     def test_fallback_does_not_add_skills_only_found_in_job(self):
         payload = {

@@ -34,7 +34,7 @@ export const jobsApi = {
     httpClient
       .get(`${BASE}/sessions/${sessionId}/skill-gap-analysis`, {
         params: { top_n: topN },
-        timeout: 60000,
+        timeout: 180000,
       })
       .then((r) => r.data),
   tailorResume: (sessionId, jobIndex) =>

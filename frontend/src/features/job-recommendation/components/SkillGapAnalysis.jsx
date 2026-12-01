@@ -2,15 +2,69 @@ function percent(ratio) {
   return `${Math.round((ratio || 0) * 100)}%`;
 }
 
-export default function SkillGapAnalysis({ analysis, onClose }) {
-  if (!analysis) return null;
+function CoachingView({ analysis, onClose }) {
+  const { explanation, jobBreakdown } = analysis;
+  const whyBySkill = Object.fromEntries(
+    (explanation.sequenceNotes || []).map((note) => [note.skill, note.why]),
+  );
 
+  return (
+    <div className="card skill-gap">
+      <div className="review-header">
+        <div>
+          <h2>Skill gap analysis</h2>
+          <p className="muted">
+            Coach notes for your top {jobBreakdown?.length || 0} recommended role
+            {jobBreakdown?.length === 1 ? "" : "s"}, written from your resume and those job descriptions.
+          </p>
+        </div>
+        <button type="button" className="subtle" onClick={onClose}>Close</button>
+      </div>
+
+      {explanation.headline && <p className="skill-gap-headline">{explanation.headline}</p>}
+      {explanation.summary && <p className="skill-gap-summary">{explanation.summary}</p>}
+
+      {explanation.jobAdvice?.length > 0 && (
+        <div className="skill-gap-advice">
+          {explanation.jobAdvice.map((item) => (
+            <article key={item.title} className="skill-gap-advice-card">
+              <h4>{item.title}</h4>
+              {item.have?.length > 0 && (
+                <p className="skill-gap-evidence">Already on your resume: {item.have.join(", ")}</p>
+              )}
+              {item.learn?.length > 0 && (
+                <p className="skill-gap-evidence">This description asks you to add: {item.learn.join(", ")}</p>
+              )}
+              <p>{item.advice}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {explanation.strategicLearningSequence?.length > 0 && (
+        <>
+          <h3>What to learn first</h3>
+          <ol className="skill-gap-path">
+            {explanation.strategicLearningSequence.map((skill) => (
+              <li key={skill}>
+                <strong>{skill}</strong>
+                {whyBySkill[skill] && <p className="muted">{whyBySkill[skill]}</p>}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+
+      {explanation.closing && <p className="skill-gap-closing">{explanation.closing}</p>}
+      <p className="faint skill-gap-source">Written by the coach from your resume and these job descriptions.</p>
+    </div>
+  );
+}
+
+function RuleView({ analysis, onClose }) {
   const { focusTrack, learningPath, repeatedGaps, closestRoles, jobBreakdown, explanation } = analysis;
-  const noteBySkill = Object.fromEntries((learningPath || []).map((step) => [step.skill, step]));
-  const isAiCoaching = Boolean(explanation?.usedLlm);
-  const sequence = explanation?.strategicLearningSequence?.length
-    ? explanation.strategicLearningSequence
-    : (learningPath || []).slice(0, 5).map((step) => step.skill);
+  const steps = (learningPath || []).slice(0, 6);
+  const sharedGaps = (repeatedGaps || []).filter((gap) => gap.blocksRoles > 1).slice(0, 5);
 
   return (
     <div className="card skill-gap">
@@ -25,7 +79,9 @@ export default function SkillGapAnalysis({ analysis, onClose }) {
         <button type="button" className="subtle" onClick={onClose}>Close</button>
       </div>
 
-      {explanation?.headline && <p className="skill-gap-headline">{explanation.headline}</p>}
+      <p className="skill-gap-fallback-note">
+        The coach is unavailable, so this view is the local skill comparison.
+      </p>
       {explanation?.summary && <p className="skill-gap-summary">{explanation.summary}</p>}
 
       {focusTrack && (
@@ -35,50 +91,33 @@ export default function SkillGapAnalysis({ analysis, onClose }) {
         </p>
       )}
 
-      {explanation?.jobAdvice?.length > 0 && (
-        <>
-          <h3>Coach notes for each role</h3>
-          <div className="skill-gap-advice">
-            {explanation.jobAdvice.map((item) => (
-              <article key={item.title} className="skill-gap-advice-card">
-                <h4>{item.title}</h4>
-                <p>{item.advice}</p>
-              </article>
-            ))}
-          </div>
-        </>
-      )}
-
-      {sequence.length > 0 && (
+      {steps.length > 0 && (
         <>
           <h3>Suggested learning path</h3>
           <ol className="skill-gap-path">
-            {sequence.map((skill) => {
-              const step = noteBySkill[skill];
-              return (
-                <li key={skill}>
-                  <div className="skill-gap-path-title">
-                    <strong>{skill}</strong>
-                    {!isAiCoaching && step?.category && <span className="faint"> · {step.category}</span>}
-                    {!isAiCoaching && step?.readiness && (
-                      <span className={`readiness readiness--${step.readiness}`}>
-                        {step.readiness.replace("_", " ")}
-                      </span>
-                    )}
-                  </div>
-                  {!isAiCoaching && step?.note && <p className="muted">{step.note}</p>}
-                </li>
-              );
-            })}
+            {steps.map((step) => (
+              <li key={step.skill}>
+                <div className="skill-gap-path-title">
+                  <strong>{step.skill}</strong>
+                  {step.category && <span className="faint"> · {step.category}</span>}
+                  {step.readiness && (
+                    <span className={`readiness readiness--${step.readiness}`}>
+                      {step.readiness.replaceAll("_", " ")}
+                    </span>
+                  )}
+                </div>
+                {step.note && <p className="muted">{step.note}</p>}
+              </li>
+            ))}
           </ol>
         </>
       )}
 
-      {repeatedGaps?.length > 0 && (
+      {sharedGaps.length > 0 && (
         <>
           <h3>Skills blocking multiple roles</h3>
           <ul className="skill-gap-chips">
-            {repeatedGaps.filter((gap) => gap.blocksRoles > 1).slice(0, 5).map((gap) => (
+            {sharedGaps.map((gap) => (
               <li key={gap.skill}>
                 <strong>{gap.skill}</strong>
                 <span className="faint">
@@ -105,16 +144,14 @@ export default function SkillGapAnalysis({ analysis, onClose }) {
           </ul>
         </>
       )}
-
-      {explanation?.closing && <p className="skill-gap-closing">{explanation.closing}</p>}
-
-      {explanation && (
-        <p className="faint skill-gap-source">
-          {explanation.usedLlm
-            ? "Coaching copy was written from your resume and these matches."
-            : "This explanation was generated locally from your matched skills, not by an AI model."}
-        </p>
-      )}
     </div>
   );
+}
+
+export default function SkillGapAnalysis({ analysis, onClose }) {
+  if (!analysis) return null;
+  if (analysis.explanation?.usedLlm) {
+    return <CoachingView analysis={analysis} onClose={onClose} />;
+  }
+  return <RuleView analysis={analysis} onClose={onClose} />;
 }

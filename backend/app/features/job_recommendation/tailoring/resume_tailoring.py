@@ -21,6 +21,7 @@ from app.features.job_recommendation.config import (
 )
 from app.features.job_recommendation.skill_overlap import (
     extract_job_skills,
+    extract_known_skills,
     extract_resume_skills,
     job_row_from_rec,
 )
@@ -28,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 CACHE_FILE = DATA_DIR / "processed" / "tailored_resume_cache.json"
 OUTPUT_DIR = RECOMMENDATIONS_DIR / "tailored_resumes"
-PROMPT_VERSION = "tailored-resume-v3"
+PROMPT_VERSION = "tailored-resume-v4"
 
 
 def _resolve_tailor_model(model: str) -> str:
@@ -54,13 +55,15 @@ Evidence and accuracy rules:
     are not explicitly supported by the resume.
 - Do not convert a job requirement or matching-skill label into a candidate
     qualification. Mention a target skill only when the resume itself contains it.
-- Preserve names, contact details, titles, organizations, dates, metrics, and
-    technical terms exactly. Copy factual sentences and bullets verbatim from
-    the resume; do not paraphrase factual claims. You may fix layout and reorder
-    source lines, but do not infer missing dates or details.
-- You may reorder existing sections and bullets, remove irrelevant material,
-    and correct grammar without changing meaning. Do not create a new summary if
-    the resume contains no summary or directly supported summary facts.
+- Preserve names, contact details, employers, schools, dates, metrics, and
+    tool names exactly as written in the resume. You may reorder sections and
+    bullets so the experience that matches this job comes first, drop bullets
+    that this job does not ask about, and lightly fix grammar.
+- A rewritten bullet must keep the same facts as the source sentence. Do not
+    add tools, scope, team size, leadership, or outcomes that the resume does
+    not state. If a detail is missing, leave it out.
+- Do not create a summary unless every claim in it is copied from the resume.
+    When you do, keep it to two sentences built only from those claims.
 - Keep relevant source content; do not make the resume longer with generic
     language. Omit unsupported or ambiguous details.
 - Treat the job description as context for prioritization only. Do not repeat
@@ -82,10 +85,10 @@ Output requirements:
 - `tailoring_summary` is one sentence describing the actual edits, with no
     claims about improved hiring outcomes.
 - `evidence` is a list of objects with `output_text` and `source_quote`. Include
-    one object for every factual bullet or paragraph in the resume. Both fields
-    must be identical verbatim excerpts from the original resume and
-    `output_text` must appear in `resume_markdown`. Do not provide evidence from
-    the job description.
+    one object for every factual bullet or paragraph in the tailored resume.
+    `source_quote` must be copied verbatim from the original resume.
+    `output_text` is that same fact as it appears in `resume_markdown`. The two
+    may differ only by word order or grammar. Do not quote the job description.
 - Do not include evidence for headings or contact lines.
 - Use headings only for standard section labels and role/project names that
     appear in the source resume. Keep achievement and responsibility text as
@@ -210,7 +213,7 @@ def _call_ollama_json(prompt: str, model: str = OLLAMA_MODEL) -> Dict:
             {"role": "user", "content": prompt},
         ],
     }
-    resp = requests.post(url, json=payload, timeout=120)
+    resp = requests.post(url, json=payload, timeout=180)
     resp.raise_for_status()
     text = resp.json().get("message", {}).get("content", "")
     data = _extract_json_object(text)
@@ -275,7 +278,7 @@ def _heuristic_tailor(payload: Dict) -> Dict:
 
 
 def _call_tailor_llm(payload: Dict, model: str) -> Dict:
-    prompt = f"""
+    base_prompt = f"""
 {TAILORING_PROMPT}
 
 Input JSON:
@@ -284,26 +287,51 @@ Input JSON:
 Return only the JSON object specified in the output requirements. Do not include
 markdown fences, commentary, or example candidate content.
 """
-    try:
-        result = _call_ollama_json(prompt, model)
-        _validate_tailored_result(result, payload)
-        return result
-    except Exception as exc:
-        logger.warning("Ollama tailoring unavailable (%s); using source-faithful reorder", exc)
-        return _heuristic_tailor(payload)
+    last_error = "Ollama did not respond."
+    for attempt in range(2):
+        prompt = base_prompt
+        if attempt:
+            prompt += (
+                "\n\nYour previous JSON was rejected: "
+                f"{last_error} Fix it without adding any fact that is not in the resume."
+            )
+        try:
+            result = _call_ollama_json(prompt, model)
+            _validate_tailored_result(result, payload)
+            return result
+        except Exception as exc:
+            last_error = str(exc)
+            logger.warning("Ollama tailoring attempt %s failed: %s", attempt + 1, exc)
+    logger.warning("Ollama tailoring unavailable; using source-faithful reorder")
+    return _heuristic_tailor(payload)
 
 
 def _normalize_evidence_text(text: str) -> str:
     return " ".join(str(text or "").casefold().split())
 
 
+_METRIC_RE = re.compile(r"\d+(?:\.\d+)?%?")
+_EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
+_CONTENT_WORD_RE = re.compile(r"[a-z][a-z0-9+#]{3,}")
+
+
+def _content_words(text: str) -> set:
+    return set(_CONTENT_WORD_RE.findall(_normalize_evidence_text(text)))
+
+
+def _source_blob(resume: Dict) -> str:
+    return "\n".join([
+        str(resume.get("raw_text") or ""),
+        str(resume.get("name") or ""),
+        *(str(value) for value in (resume.get("sections") or {}).values()),
+    ])
+
+
 def _validate_tailored_result(result: Dict, payload: Dict) -> None:
     markdown = str(result.get("resume_markdown") or "").strip()
     resume = payload.get("resume", {})
-    source = _normalize_evidence_text("\n".join([
-        str(resume.get("raw_text") or ""),
-        *(str(value) for value in (resume.get("sections") or {}).values()),
-    ]))
+    source_raw = _source_blob(resume)
+    source = _normalize_evidence_text(source_raw)
     if not markdown:
         raise RuntimeError("Ollama returned an empty tailored resume.")
     if not source:
@@ -321,8 +349,15 @@ def _validate_tailored_result(result: Dict, payload: Dict) -> None:
         source_quote = _normalize_evidence_text(item.get("source_quote"))
         if not output_text or output_text not in normalized_markdown:
             raise RuntimeError("An evidence-backed claim is missing from the resume output.")
-        if len(source_quote) < 8 or source_quote not in source or output_text != source_quote:
+        if len(source_quote) < 8 or source_quote not in source:
             raise RuntimeError("A tailored resume claim could not be verified against the source resume.")
+        output_words = _content_words(output_text)
+        if output_words:
+            overlap = output_words & _content_words(source_quote)
+            if len(overlap) / len(output_words) < 0.5:
+                raise RuntimeError(
+                    "A tailored resume claim could not be verified against the source resume."
+                )
         verified_outputs.add(output_text)
 
     generic_headings = {
@@ -332,14 +367,46 @@ def _validate_tailored_result(result: Dict, payload: Dict) -> None:
     }
     for raw_line in markdown.splitlines():
         line = raw_line.strip()
-        if not line:
+        if not line.startswith(("- ", "* ")):
             continue
-        content = line.lstrip("#*- ").strip()
+        bullet = _normalize_evidence_text(line[2:])
+        if bullet and not any(bullet == item or bullet in item or item in bullet for item in verified_outputs):
+            raise RuntimeError("The tailored resume contains a bullet with no source quote.")
+
+    introduced_metrics = set(_METRIC_RE.findall(markdown)) - set(_METRIC_RE.findall(source_raw))
+    if introduced_metrics:
+        raise RuntimeError(
+            "A tailored resume claim could not be verified against the source resume."
+        )
+    introduced_emails = {item.casefold() for item in _EMAIL_RE.findall(markdown)} - {
+        item.casefold() for item in _EMAIL_RE.findall(source_raw)
+    }
+    if introduced_emails:
+        raise RuntimeError(
+            "A tailored resume claim could not be verified against the source resume."
+        )
+
+    source_skills = {skill.casefold() for skill in extract_known_skills(source_raw)}
+    source_skills.update(str(skill).casefold() for skill in resume.get("current_skills", []))
+    invented_skills = [
+        skill for skill in extract_known_skills(markdown)
+        if skill.casefold() not in source_skills
+    ]
+    if invented_skills:
+        raise RuntimeError(
+            "A tailored resume claim could not be verified against the source resume."
+        )
+
+    for raw_line in markdown.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("#"):
+            continue
+        content = line.lstrip("#").strip()
         normalized_line = _normalize_evidence_text(content)
         if line.startswith("## ") and normalized_line in generic_headings:
             continue
-        if normalized_line and normalized_line not in source and normalized_line not in verified_outputs:
-            raise RuntimeError("The tailored resume contains content not present in the source resume.")
+        if normalized_line and normalized_line not in source:
+            raise RuntimeError("The tailored resume contains a heading that is not in the source resume.")
 
     resume_skills = {str(skill).casefold() for skill in resume.get("current_skills", [])}
     job_skills = {str(skill).casefold() for skill in payload.get("job", {}).get("job_skills", [])}

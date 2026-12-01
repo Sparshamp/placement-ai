@@ -33,5 +33,42 @@ describe("SkillGapAnalysis", () => {
     expect(screen.queryByText("CSS", { selector: "strong" })).not.toBeInTheDocument();
     expect(screen.queryByText("Rule fallback note")).not.toBeInTheDocument();
     expect(screen.queryByText("Another fallback note")).not.toBeInTheDocument();
+    expect(screen.queryByText(/skills in Frontend/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Skills blocking multiple roles")).not.toBeInTheDocument();
+  });
+
+  it("shows only the local comparison when the coach is unavailable", () => {
+    render(
+      <SkillGapAnalysis
+        onClose={vi.fn()}
+        analysis={{
+          focusTrack: {
+            category: "Frontend",
+            score: 2,
+            reason: "2 of your top 2 recommended roles need skills in Frontend.",
+          },
+          learningPath: [
+            { skill: "CSS", category: "Frontend", readiness: "start_fresh", note: "Rule fallback note" },
+          ],
+          repeatedGaps: [{ skill: "CSS", blocksRoles: 2, roles: ["Frontend Engineer"] }],
+          closestRoles: [],
+          jobBreakdown: [{ title: "Frontend Engineer" }],
+          explanation: {
+            headline: "Coach headline that must stay hidden",
+            summary: "Local summary of the closest fit.",
+            jobAdvice: [{ title: "Frontend Engineer", advice: "Coach advice that must stay hidden" }],
+            strategicLearningSequence: ["CSS"],
+            closing: "Coach closing that must stay hidden",
+            usedLlm: false,
+            backend: "grounded-fallback",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Rule fallback note")).toBeInTheDocument();
+    expect(screen.getByText(/skills in Frontend/)).toBeInTheDocument();
+    expect(screen.queryByText("Coach headline that must stay hidden")).not.toBeInTheDocument();
+    expect(screen.queryByText("Coach advice that must stay hidden")).not.toBeInTheDocument();
   });
 });

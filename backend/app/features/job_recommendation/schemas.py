@@ -97,11 +97,24 @@ class SkillGraph(BaseModel):
     edges: List[SkillGraphEdge] = Field(default_factory=list)
 
 
+class JobAdvice(BaseModel):
+    title: str
+    advice: str
+    have: List[str] = Field(default_factory=list)
+    learn: List[str] = Field(default_factory=list)
+
+
+class SequenceNote(BaseModel):
+    skill: str
+    why: str
+
+
 class SkillGapExplanation(BaseModel):
     headline: str = ""
     summary: str = ""
-    jobAdvice: List[dict] = Field(default_factory=list)
+    jobAdvice: List[JobAdvice] = Field(default_factory=list)
     strategicLearningSequence: List[str] = Field(default_factory=list)
+    sequenceNotes: List[SequenceNote] = Field(default_factory=list)
     closing: str = ""
     usedLlm: bool = False
     backend: str = "grounded-fallback"
