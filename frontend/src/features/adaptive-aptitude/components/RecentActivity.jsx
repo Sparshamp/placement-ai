@@ -38,7 +38,6 @@ export default function RecentActivity() {
           <p className="practice-activity-kicker">Answer log</p>
           <h2 id="practice-activity-title">Recent activity</h2>
         </div>
-        <span className="faint">Latest 10</span>
       </div>
 
       {status === "loading" && <p className="muted">Loading recent answers...</p>}
