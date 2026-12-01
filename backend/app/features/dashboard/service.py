@@ -192,20 +192,25 @@ def get_overview(student_id: str) -> dict:
             LEFT JOIN concepts c ON c.concept_id = sr.concept_id
             WHERE sr.student_id = %s
             ORDER BY sr.answered_at DESC
-            LIMIT 20
+            LIMIT 10
             """,
             (student_id,),
         ).mappings().fetchall()
 
+        interview_total = 0
         try:
             interviews = conn.exec_driver_sql(
                 """
                 SELECT interview_id, domain, qa_summary, facial_analysis, created_at
                 FROM interviews WHERE student_id = %s
-                ORDER BY created_at DESC LIMIT 10
+                ORDER BY created_at DESC LIMIT 50
                 """,
                 (student_id,),
             ).mappings().fetchall()
+            interview_total = conn.exec_driver_sql(
+                "SELECT COUNT(*) FROM interviews WHERE student_id = %s",
+                (student_id,),
+            ).scalar() or 0
         except Exception:
             interviews = []
 
@@ -216,7 +221,7 @@ def get_overview(student_id: str) -> dict:
                        learnt_concepts, questions_asked, correct_count,
                        started_at, ended_at
                 FROM adaptive_sessions WHERE student_id = %s
-                ORDER BY updated_at DESC LIMIT 10
+                ORDER BY updated_at DESC LIMIT 100
                 """,
                 (student_id,),
             ).mappings().fetchall()
@@ -297,7 +302,7 @@ def get_overview(student_id: str) -> dict:
             "totalAttempts": total_attempts,
             "accuracy": overall_accuracy,
             "practiceSessions": int(session_count),
-            "interviews": len(interview_list),
+            "interviews": int(interview_total),
         },
         "subjects": subject_list,
         "history": [

@@ -1,3 +1,42 @@
+.jobs-activity {
+  margin-top: 2rem;
+  padding-top: 0.85rem;
+  border-top: 2px solid var(--border);
+}
+
+.jobs-activity-kicker {
+  margin: 0 0 0.35rem;
+  color: var(--accent-mastery);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.jobs-activity .review-header h2 {
+  margin: 0;
+}
+
+.jobs-activity-scroll {
+  max-height: 28rem;
+  overflow: auto;
+}
+
+.jobs-activity-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+
+.jobs-result-correct {
+  color: var(--accent-correct);
+}
+
+.jobs-result-incorrect {
+  color: var(--accent-incorrect);
+}
+
 .jobs-page .field {
   display: flex;
   flex-direction: column;

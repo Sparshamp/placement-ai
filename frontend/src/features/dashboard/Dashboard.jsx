@@ -75,7 +75,6 @@ export default function Dashboard() {
 
   const stats = data?.stats || {};
   const subjects = data?.subjects || [];
-  const history = data?.history || [];
   const interviews = data?.interviews || [];
   const sessions = data?.adaptiveSessions || [];
   const displayName = data?.student?.displayName || student?.display_name || "there";
@@ -166,6 +165,7 @@ export default function Dashboard() {
           {subjects.length === 0 ? (
             <p className="muted dash-empty">No practice data yet. Complete a session to see your progress here.</p>
           ) : (
+            <div className="dash-scroll dash-scroll-subjects">
             <div className="dash-subject-list">
               {subjects.map((s) => (
                 <div key={s.subject} className="mastery-row">
@@ -186,6 +186,7 @@ export default function Dashboard() {
               </div>
               ))}
             </div>
+            </div>
           )}
         </article>
 
@@ -199,6 +200,7 @@ export default function Dashboard() {
           {sessions.length === 0 ? (
             <p className="muted dash-empty">Finished sessions will appear here.</p>
           ) : (
+            <div className="dash-scroll dash-scroll-sessions">
             <ul className="dash-session-list">
               {sessions.map((s) => (
                 <li key={s.sessionId}>
@@ -212,11 +214,12 @@ export default function Dashboard() {
                 </li>
               ))}
             </ul>
+            </div>
           )}
         </article>
       </section>
 
-      <section className="dash-grid dash-grid-secondary">
+      <section className="dash-grid">
         <article className="dash-section">
           <div className="dash-section-heading">
             <div>
@@ -228,6 +231,7 @@ export default function Dashboard() {
           {interviews.length === 0 ? (
             <p className="muted dash-empty">Completed mock interviews and feedback will appear here.</p>
           ) : (
+            <div className="dash-scroll dash-scroll-interviews">
             <ul className="dash-interview-list">
               {interviews.map((item) => (
                 <li key={item.interviewId}>
@@ -240,41 +244,6 @@ export default function Dashboard() {
                 </li>
               ))}
             </ul>
-          )}
-        </article>
-
-        <article className="dash-section dash-activity">
-          <div className="dash-section-heading">
-            <div>
-              <p className="dash-eyebrow">ANSWER LOG</p>
-              <h2>Recent activity</h2>
-            </div>
-            <span className="faint">Latest 20</span>
-          </div>
-          {history.length === 0 ? (
-            <p className="muted dash-empty">Answers from practice sessions will appear here.</p>
-          ) : (
-            <div className="dash-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Subject</th>
-                    <th>Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((h, i) => (
-                    <tr key={`${h.timestamp}-${i}`}>
-                      <td className="faint">{formatWhen(h.timestamp)}</td>
-                      <td>{h.subject || h.topic}</td>
-                      <td className={h.correct ? "dash-result-correct" : "dash-result-incorrect"}>
-                        {h.correct ? "Correct" : "Incorrect"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           )}
         </article>

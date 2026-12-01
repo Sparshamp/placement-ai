@@ -214,6 +214,21 @@
   padding: 0.5rem 0 0.8rem;
 }
 
+.dash-scroll {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 0.35rem;
+}
+
+.dash-scroll-subjects {
+  max-height: 19rem;
+}
+
+.dash-scroll-sessions,
+.dash-scroll-interviews {
+  max-height: 18.75rem;
+}
+
 .dash-subject-list {
   display: flex;
   flex-direction: column;

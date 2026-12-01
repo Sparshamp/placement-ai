@@ -22,8 +22,26 @@ const overview = {
   resume: { hasFile: false, filename: null, uploadedAt: null },
   stats: { conceptsMastered: 4, accuracy: 0.83, practiceSessions: 2, interviews: 1 },
   subjects: [{ subject: "Databases", avg_mastery: 0.72, mastered_count: 3 }],
-  adaptiveSessions: [],
-  interviews: [],
+  adaptiveSessions: [
+    {
+      sessionId: "s1",
+      practiceCategory: "Programming & DSA",
+      correctCount: 4,
+      questionsAsked: 10,
+      masteredCount: 1,
+      learntCount: 2,
+      endedAt: "2026-11-30T11:00:00Z",
+    },
+  ],
+  interviews: [
+    {
+      interviewId: "i1",
+      domain: "Backend",
+      overallEmotion: "Calm",
+      createdAt: "2026-11-30T11:00:00Z",
+      summary: "Clear answers on APIs.",
+    },
+  ],
   history: [],
 };
 
@@ -48,6 +66,13 @@ describe("Dashboard", () => {
     expect(screen.getByText("83%")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Databases mastery" })).toHaveAttribute("aria-valuenow", "72");
     expect(screen.getByRole("link", { name: "Start practice" })).toHaveAttribute("href", "/practice");
+    expect(document.querySelector(".dash-scroll-subjects")).toBeTruthy();
+    expect(document.querySelector(".dash-scroll-sessions")).toBeTruthy();
+    expect(document.querySelector(".dash-scroll-interviews")).toBeTruthy();
+    expect(screen.getByText("Programming & DSA")).toBeInTheDocument();
+    expect(screen.getByText("Backend")).toBeInTheDocument();
+    expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
+    expect(screen.queryByText("Latest 20")).not.toBeInTheDocument();
   });
 
   it("offers a retry when the overview request fails", async () => {
