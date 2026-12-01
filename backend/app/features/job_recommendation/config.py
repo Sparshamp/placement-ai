@@ -43,3 +43,7 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3")
 
 TAILORED_RESUME_MODEL = os.environ.get("TAILORED_RESUME_MODEL", OLLAMA_MODEL)
 SKILL_GAP_MODEL = os.environ.get("SKILL_GAP_MODEL", OLLAMA_MODEL)
+# Ollama's default context window (2048 tokens) cuts off a resume + 5 job
+# descriptions. 8192 fits them comfortably on a typical llama3 setup.
+SKILL_GAP_NUM_CTX = int(os.environ.get("SKILL_GAP_NUM_CTX", "8192"))
+SKILL_GAP_TIMEOUT = int(os.environ.get("SKILL_GAP_TIMEOUT", "120"))

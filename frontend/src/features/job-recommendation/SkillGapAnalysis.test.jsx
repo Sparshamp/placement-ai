@@ -1,74 +1,61 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import SkillGapAnalysis from "./components/SkillGapAnalysis";
 
-describe("SkillGapAnalysis", () => {
-  it("does not mix rule-based prerequisite notes into Ollama coaching", () => {
-    render(
-      <SkillGapAnalysis
-        onClose={vi.fn()}
-        analysis={{
-          focusTrack: null,
-          learningPath: [
-            { skill: "React", category: "Frontend", readiness: "ready_now", note: "Rule fallback note" },
-            { skill: "CSS", category: "Frontend", readiness: "start_fresh", note: "Another fallback note" },
-          ],
-          repeatedGaps: [],
-          closestRoles: [],
-          jobBreakdown: [{ title: "Frontend Engineer" }],
-          explanation: {
-            headline: "Build on JavaScript",
-            summary: "React is the most relevant next step for the target role.",
-            jobAdvice: [{ title: "Frontend Engineer", advice: "Build one focused React project." }],
-            strategicLearningSequence: ["React"],
-            closing: "Start with a small interface this week.",
-            usedLlm: true,
-            backend: "ollama",
-          },
-        }}
-      />,
-    );
+const analysis = (overrides = {}) => ({
+  jobsAnalyzed: 2,
+  roles: [
+    { jobIndex: 1, label: "Backend Engineer", matchPercent: 60 },
+    { jobIndex: 2, label: "Frontend Engineer", matchPercent: 40 },
+  ],
+  plan: {
+    headline: "Add React to your JavaScript base",
+    encouragement: "Your Python and JavaScript work is a solid base.",
+    strengths: [{ skill: "Python", proof: "Python developer" }],
+    roadmap: [
+      { order: 1, skill: "CSS", why: "Needed for interface work", roles: ["Frontend Engineer"], buildsOn: "", weeks: 1, practice: "" },
+      { order: 2, skill: "React", why: "Frontend role builds UIs with it", roles: ["Frontend Engineer"], buildsOn: "JavaScript", weeks: 3, practice: "Build a small todo app" },
+    ],
+    nextStep: "Build one small React page this week.",
+    usedLlm: true,
+    backend: "ollama",
+    ...overrides,
+  },
+});
 
-    expect(screen.getByText("React", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.queryByText("CSS", { selector: "strong" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Rule fallback note")).not.toBeInTheDocument();
-    expect(screen.queryByText("Another fallback note")).not.toBeInTheDocument();
-    expect(screen.queryByText(/skills in Frontend/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Skills blocking multiple roles")).not.toBeInTheDocument();
+describe("SkillGapAnalysis roadmap", () => {
+  it("shows headline, strengths, ordered steps and the next action", () => {
+    render(<SkillGapAnalysis analysis={analysis()} onClose={vi.fn()} />);
+    expect(screen.getByText("Add React to your JavaScript base")).toBeInTheDocument();
+    expect(screen.getByText("Python")).toBeInTheDocument();
+    const steps = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+    expect(steps.slice(0, 2)).toEqual(["CSS", "React"]);
+    expect(screen.getByText(/Build a small todo app/)).toBeInTheDocument();
+    expect(screen.getByText("Build one small React page this week.")).toBeInTheDocument();
+    expect(screen.queryByText(/AI coach is offline/)).not.toBeInTheDocument();
   });
 
-  it("shows only the local comparison when the coach is unavailable", () => {
-    render(
-      <SkillGapAnalysis
-        onClose={vi.fn()}
-        analysis={{
-          focusTrack: {
-            category: "Frontend",
-            score: 2,
-            reason: "2 of your top 2 recommended roles need skills in Frontend.",
-          },
-          learningPath: [
-            { skill: "CSS", category: "Frontend", readiness: "start_fresh", note: "Rule fallback note" },
-          ],
-          repeatedGaps: [{ skill: "CSS", blocksRoles: 2, roles: ["Frontend Engineer"] }],
-          closestRoles: [],
-          jobBreakdown: [{ title: "Frontend Engineer" }],
-          explanation: {
-            headline: "Coach headline that must stay hidden",
-            summary: "Local summary of the closest fit.",
-            jobAdvice: [{ title: "Frontend Engineer", advice: "Coach advice that must stay hidden" }],
-            strategicLearningSequence: ["CSS"],
-            closing: "Coach closing that must stay hidden",
-            usedLlm: false,
-            backend: "grounded-fallback",
-          },
-        }}
-      />,
-    );
+  it("tracks progress when a step is marked done", () => {
+    render(<SkillGapAnalysis analysis={analysis()} onClose={vi.fn()} />);
+    expect(screen.getByText("0 of 2 done")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark CSS as done" }));
+    expect(screen.getByText("1 of 2 done")).toBeInTheDocument();
+  });
 
-    expect(screen.getByText("Rule fallback note")).toBeInTheDocument();
-    expect(screen.getByText(/skills in Frontend/)).toBeInTheDocument();
-    expect(screen.queryByText("Coach headline that must stay hidden")).not.toBeInTheDocument();
-    expect(screen.queryByText("Coach advice that must stay hidden")).not.toBeInTheDocument();
+  it("flags the offline estimate when the coach was not used", () => {
+    render(<SkillGapAnalysis analysis={analysis({ usedLlm: false, backend: "grounded-fallback" })} onClose={vi.fn()} />);
+    expect(screen.getByText(/AI coach is offline/)).toBeInTheDocument();
+  });
+
+  it("shows a positive message instead of an empty roadmap", () => {
+    render(<SkillGapAnalysis analysis={analysis({ roadmap: [] })} onClose={vi.fn()} />);
+    expect(screen.getByText(/No clear skill gaps/)).toBeInTheDocument();
+  });
+
+  it("calls onClose", () => {
+    const onClose = vi.fn();
+    render(<SkillGapAnalysis analysis={analysis()} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalled();
   });
 });

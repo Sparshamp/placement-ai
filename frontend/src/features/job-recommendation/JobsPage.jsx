@@ -109,7 +109,7 @@ export default function JobsPage() {
             </div>
             <div className="job-card-actions">
               <button type="button" onClick={handleSkillGap} disabled={loadingSkillGap}>
-                {loadingSkillGap ? "Analyzing…" : "View Skill Gap Analysis"}
+                {loadingSkillGap ? "Building your roadmap…" : "View Skill Gap Analysis"}
               </button>
               <button type="button" className="subtle" onClick={reset}>Use a different resume</button>
             </div>

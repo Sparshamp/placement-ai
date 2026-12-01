@@ -42,82 +42,95 @@ def grounded_analysis():
 
 
 class SkillGapLlmTests(unittest.TestCase):
-    def test_partial_ollama_output_uses_complete_fallback(self):
-        grounded = grounded_analysis()
-        partial = {
-            "headline": "Build toward your target roles",
-            "summary": "Ollama summary only.",
-            "job_advice": [{"title": "Backend Engineer", "advice": "Learn Docker."}],
-        }
-        with patch.object(skill_gap_llm, "_call_ollama_json", return_value=partial):
-            result = skill_gap_llm.explain_with_llm(grounded)
+    def grounded(self):
+        g = grounded_analysis()
+        g["resume_excerpt"] = "Python developer with JavaScript and Docker project experience."
+        return g
 
-        self.assertFalse(result["used_llm"])
-        self.assertEqual(len(result["job_advice"]), 2)
-        self.assertNotIn("Ollama summary only.", result["summary"])
-
-    def test_complete_ollama_output_stays_concise_and_does_not_mix_rule_notes(self):
-        grounded = grounded_analysis()
-        model_result = {
-            "headline": "Prioritize shared platform skills",
-            "summary": "Docker is the shared gap across the roles. Build it first to strengthen both applications.",
-            "job_advice": [
-                {"job": "Backend Engineer", "advice": "Add Docker only after documenting relevant project use."},
-                {"job": "Frontend Engineer", "advice": "Develop React and CSS through a portfolio project."},
+    def good_model_output(self):
+        return {
+            "headline": "Add React to your JavaScript base",
+            "encouragement": "Your Python and JavaScript work is a solid base for these roles.",
+            "strengths": [{"skill": "Python", "proof": "Python developer"}, {"skill": "Rust", "proof": "made up"}],
+            "roadmap": [
+                {"skill": "React", "why": "Frontend role builds interfaces with it", "builds_on": "JavaScript",
+                 "weeks": 3, "practice": "Build a small todo app"},
+                {"skill": "CSS", "why": "Needed for interface work", "builds_on": "React", "weeks": 1, "practice": ""},
+                {"skill": "Docker", "why": "already known", "weeks": 1},          # on the resume -> dropped
+                {"skill": "Kubernetes", "why": "invented", "weeks": 2},           # in no description -> dropped
+                {"skill": "Communication", "why": "generic", "weeks": 1},         # generic -> dropped
             ],
-            "strategic_learning_sequence": ["Docker", "React"],
-            "closing": "Build one small project that demonstrates the first skill.",
+            "next_step": "Build one small React page this week.",
         }
-        with patch.object(skill_gap_llm, "_call_ollama_json", return_value=model_result):
-            result = skill_gap_llm.explain_with_llm(grounded)
 
-        self.assertTrue(result["used_llm"])
-        self.assertEqual(result["strategic_learning_sequence"], ["Docker", "React"])
-        self.assertEqual(len(result["job_advice"]), 2)
-        self.assertNotIn("Rule note", str(result))
+    def test_valid_plan_is_kept_and_unsupported_items_are_dropped(self):
+        with patch.object(skill_gap_llm, "_call_ollama_json", return_value=self.good_model_output()):
+            plan = skill_gap_llm.build_plan(self.grounded())
+        self.assertTrue(plan["used_llm"])
+        # React depends on CSS in the prerequisite map, so CSS is moved ahead of it.
+        self.assertEqual([s["skill"] for s in plan["roadmap"]], ["CSS", "React"])
+        self.assertEqual([s["skill"] for s in plan["strengths"]], ["Python"])  # Rust not on resume
+        react = plan["roadmap"][1]
+        self.assertEqual(react["roles"], ["Frontend Engineer"])                # computed, not model-claimed
+        self.assertEqual(react["builds_on"], "JavaScript")
+        self.assertEqual(plan["roadmap"][0]["builds_on"], "")                  # "React" is a later step -> cleared
+        self.assertEqual([s["order"] for s in plan["roadmap"]], [1, 2])
+
+    def test_roadmap_never_exceeds_five_steps(self):
+        out = self.good_model_output()
+        g = self.grounded()
+        names = ["React", "CSS", "Kubernetes", "AWS", "Git", "Redis", "Kafka"]
+        g["job_breakdown"][0]["job_description"] += " " + " ".join(names)
+        out["roadmap"] = [{"skill": n, "why": "x", "weeks": 2} for n in names]
+        with patch.object(skill_gap_llm, "_call_ollama_json", return_value=out):
+            plan = skill_gap_llm.build_plan(g)
+        self.assertEqual(len(plan["roadmap"]), 5)
+
+    def test_prerequisites_are_moved_ahead_of_the_skill_that_needs_them(self):
+        g = self.grounded()
+        g["job_breakdown"][0]["job_description"] += " Kubernetes and Docker"
+        g["resume_excerpt"] = "Python developer."
+        g["resume_skills"] = ["Python"]
+        out = self.good_model_output()
+        out["roadmap"] = [{"skill": "Kubernetes", "why": "x", "weeks": 4}, {"skill": "Docker", "why": "x", "weeks": 2}]
+        with patch.object(skill_gap_llm, "_call_ollama_json", return_value=out):
+            plan = skill_gap_llm.build_plan(g)
+        self.assertEqual([s["skill"] for s in plan["roadmap"]], ["Docker", "Kubernetes"])
+
+    def test_unusable_model_output_falls_back_to_same_shape(self):
+        with patch.object(skill_gap_llm, "_call_ollama_json", return_value={"headline": "x"}):
+            plan = skill_gap_llm.build_plan(self.grounded())
+        self.assertFalse(plan["used_llm"])
+        self.assertLessEqual(len(plan["roadmap"]), 5)
+        for key in ("headline", "encouragement", "strengths", "roadmap", "next_step"):
+            self.assertIn(key, plan)
+
+    def test_unreachable_ollama_does_not_retry_and_uses_fallback(self):
+        class ConnectionError(Exception):
+            pass
+        with patch.object(skill_gap_llm, "_call_ollama_json", side_effect=ConnectionError("down")) as call:
+            plan = skill_gap_llm.build_plan(self.grounded())
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(plan["backend"], "grounded-fallback")
+
+    def test_fallback_skips_generic_and_known_skills_and_lists_roles(self):
+        g = self.grounded()
+        g["job_breakdown"][0]["missing_skills"] = ["Docker", "Excel"]
+        g["job_breakdown"][0]["job_description"] += " Excel is a plus."
+        g["resume_skills"] = ["Python", "JavaScript"]
+        g["resume_excerpt"] = "Python and JavaScript developer."
+        plan = skill_gap_llm._fallback_plan(g)
+        skills = [s["skill"] for s in plan["roadmap"]]
+        self.assertIn("Docker", skills)
+        self.assertNotIn("Excel", skills)
+        self.assertTrue(all(step["roles"] for step in plan["roadmap"]))
 
     def test_prompt_payload_contains_resume_and_each_job_description(self):
-        payload = skill_gap_llm._build_llm_payload(grounded_analysis())
+        payload = skill_gap_llm._build_llm_payload(self.grounded())
         self.assertIn("Python developer", payload["resume_text"])
-        self.assertEqual(len(payload["jobs"]), 2)
-        self.assertIn("deploy services with Docker", payload["jobs"][0]["job_description"])
-        self.assertIn("React, and CSS", payload["jobs"][1]["job_description"])
-        self.assertNotIn("note", payload["learning_path"][0])
-
-    def test_generic_office_skill_is_not_coached_for_an_engineering_role(self):
-        grounded = grounded_analysis()
-        grounded["job_breakdown"][0]["missing_skills"] = ["Docker", "Excel"]
-        grounded["job_breakdown"][0]["job_description"] += " Strong communication and Excel are a plus."
-        payload = skill_gap_llm._build_llm_payload(grounded)
-        flags = {
-            item["skill"]: item["stated_in_job_description"]
-            for item in payload["jobs"][0]["missing_skills"]
-        }
-        self.assertTrue(flags["Docker"])
-        self.assertFalse(flags["Excel"])
-        self.assertNotIn("Excel", [step["skill"] for step in payload["learning_path"]])
-
-    def test_role_advice_cannot_import_a_skill_from_another_job(self):
-        bad = {
-            "headline": "Prioritize the backend gap",
-            "summary": "Docker is the concrete gap in the backend description.",
-            "job_advice": [
-                {
-                    "title": "Backend Engineer",
-                    "advice": "Learn Angular before applying to this backend role this week.",
-                    "learn": ["Angular"],
-                },
-                {
-                    "title": "Frontend Engineer",
-                    "advice": "Develop React and CSS through a portfolio project for this interface role.",
-                    "learn": ["React", "CSS"],
-                },
-            ],
-            "strategic_learning_sequence": ["Docker", "React"],
-            "closing": "Build one small project that demonstrates the first skill.",
-        }
-        with self.assertRaisesRegex(RuntimeError, "does not support"):
-            skill_gap_llm._validate_llm_explanation(bad, grounded_analysis())
+        self.assertEqual([j["id"] for j in payload["jobs"]], ["J1", "J2"])
+        self.assertIn("deploy services with Docker", payload["jobs"][0]["description"])
+        self.assertIn("React, and CSS", payload["jobs"][1]["description"])
 
 
 class ResumeTailoringTests(unittest.TestCase):

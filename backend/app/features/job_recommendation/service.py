@@ -19,7 +19,7 @@ from app.features.job_recommendation.config import (
 from app.features.job_recommendation.ingest_jobs import ensure_jobs_index
 from app.features.job_recommendation.resume_processing.pipeline import process_one
 from app.features.job_recommendation.resume_processing.step1_parser import parse_resume_bytes
-from app.features.job_recommendation.skill_gap_llm import attach_candidate_context, explain_with_llm
+from app.features.job_recommendation.skill_gap_llm import attach_candidate_context, build_plan, role_summaries
 from app.features.job_recommendation.skill_overlap import enrich_recommendations
 
 logger = logging.getLogger(__name__)
@@ -268,63 +268,30 @@ def tailored_docx_path(session_id: str, job_index: int) -> Path:
         raise _public_error(500, "The tailored resume file could not be created.")
     return path
 
-def _to_skill_gap_job(job: dict) -> dict:
-    return {
-        "jobIndex": int(job.get("job_index") or -1),
-        "title": job.get("title") or "",
-        "company": job.get("company") or "",
-        "matchingSkills": job.get("matching_skills") or [],
-        "missingSkills": job.get("missing_skills") or [],
-        "matchRatio": job.get("match_ratio") or 0.0,
-    }
-
-
-def _to_skill_gap_response(session_id: str, grounded: dict, explanation: dict) -> dict:
-    focus = grounded.get("focus_track")
+def _to_skill_gap_response(session_id: str, grounded: dict, plan: dict) -> dict:
     return {
         "sessionId": session_id,
-        "resumeSkills": grounded.get("resume_skills") or [],
         "jobsAnalyzed": grounded.get("jobs_analyzed") or 0,
-        "jobBreakdown": [_to_skill_gap_job(j) for j in grounded.get("job_breakdown") or []],
-        "repeatedGaps": [
-            {"skill": g["skill"], "blocksRoles": g["blocks_roles"], "roles": g["roles"]}
-            for g in grounded.get("repeated_gaps") or []
-        ],
-        "learningPath": [
-            {
-                "skill": s["skill"],
-                "category": s["category"],
-                "blocksRoles": s["blocks_roles"],
-                "prerequisiteSkills": s["prerequisite_skills"],
-                "readiness": s["readiness"],
-                "note": s["note"],
-            }
-            for s in grounded.get("learning_path") or []
-        ],
-        "focusTrack": (
-            {"category": focus["category"], "score": focus["score"], "reason": focus["reason"]}
-            if focus else None
-        ),
-        "closestRoles": [_to_skill_gap_job(j) for j in grounded.get("closest_roles") or []],
-        "skillGraph": grounded.get("skill_graph") or {"nodes": [], "edges": []},
-        "explanation": {
-            "headline": explanation.get("headline") or "",
-            "summary": explanation.get("summary") or "",
-            "jobAdvice": [
+        "roles": role_summaries(grounded),
+        "plan": {
+            "headline": plan.get("headline") or "",
+            "encouragement": plan.get("encouragement") or "",
+            "strengths": plan.get("strengths") or [],
+            "roadmap": [
                 {
-                    "title": item.get("title") or "",
-                    "advice": item.get("advice") or "",
-                    "have": item.get("have") or [],
-                    "learn": item.get("learn") or [],
+                    "order": step["order"],
+                    "skill": step["skill"],
+                    "why": step.get("why") or "",
+                    "roles": step.get("roles") or [],
+                    "buildsOn": step.get("builds_on") or "",
+                    "weeks": step.get("weeks") or 2,
+                    "practice": step.get("practice") or "",
                 }
-                for item in (explanation.get("job_advice") or [])
-                if isinstance(item, dict)
+                for step in plan.get("roadmap") or []
             ],
-            "strategicLearningSequence": explanation.get("strategic_learning_sequence") or [],
-            "sequenceNotes": explanation.get("sequence_notes") or [],
-            "closing": explanation.get("closing") or "",
-            "usedLlm": bool(explanation.get("used_llm")),
-            "backend": explanation.get("backend") or "grounded-fallback",
+            "nextStep": plan.get("next_step") or "",
+            "usedLlm": bool(plan.get("used_llm")),
+            "backend": plan.get("backend") or "grounded-fallback",
         },
     }
 
@@ -335,9 +302,19 @@ def analyze_session_recommendations(session_id: str, top_n: int = 5) -> dict:
     except KeyError:
         raise _public_error(404, "This recommendation session was not found. Please upload your resume again.")
 
+    # Cache a real coach answer per session so reopening the panel is instant
+    # and doesn't re-run the model. A fallback is not cached, so the coach gets
+    # another chance once Ollama is back.
+    cache = session.setdefault("_skill_gap_cache", {})
+    if top_n in cache:
+        return cache[top_n]
+
     grounded = skill_gap_analysis.analyze_recommendations(
         session["preprocessed"], session["recommendations"], top_n_jobs=top_n,
     )
     attach_candidate_context(grounded, session["preprocessed"])
-    explanation = explain_with_llm(grounded, model=SKILL_GAP_MODEL)
-    return _to_skill_gap_response(session_id, grounded, explanation)
+    plan = build_plan(grounded, model=SKILL_GAP_MODEL)
+    response = _to_skill_gap_response(session_id, grounded, plan)
+    if plan.get("used_llm"):
+        cache[top_n] = response
+    return response
