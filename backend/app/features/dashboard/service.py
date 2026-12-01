@@ -93,14 +93,22 @@ def download_resume(student_id: str) -> tuple[bytes, str, str]:
 
 
 def record_interview(student_id: str, domain: str, job_description: str, qa_summary: str, facial_analysis: dict) -> None:
+    if not student_id:
+        raise ValueError("Cannot store an interview without a student id.")
     engine = db.get_engine()
     with engine.begin() as conn:
         conn.exec_driver_sql(
             """
             INSERT INTO interviews (student_id, domain, job_description, qa_summary, facial_analysis)
-            VALUES (%s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, CAST(%s AS jsonb))
             """,
-            (student_id, domain or "", (job_description or "")[:4000], qa_summary or "", json.dumps(facial_analysis or {})),
+            (
+                student_id,
+                domain or "",
+                (job_description or "")[:4000],
+                qa_summary or "",
+                json.dumps(facial_analysis or {}),
+            ),
         )
 
 
@@ -212,6 +220,7 @@ def get_overview(student_id: str) -> dict:
                 (student_id,),
             ).scalar() or 0
         except Exception:
+            logger.exception("Could not load interview history for %s", student_id)
             interviews = []
 
         try:

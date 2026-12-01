@@ -318,11 +318,8 @@
 }
 
 .dash-interview-list .dash-interview-summary {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--text-muted);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  color: var(--text);
+  white-space: pre-wrap;
 }
 
 .dash-table-wrap {

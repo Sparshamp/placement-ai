@@ -71,6 +71,7 @@ describe("Dashboard", () => {
     expect(document.querySelector(".dash-scroll-interviews")).toBeTruthy();
     expect(screen.getByText("Programming & DSA")).toBeInTheDocument();
     expect(screen.getByText("Backend")).toBeInTheDocument();
+    expect(screen.getByText("Clear answers on APIs.")).toBeInTheDocument();
     expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
     expect(screen.queryByText("Latest 20")).not.toBeInTheDocument();
   });

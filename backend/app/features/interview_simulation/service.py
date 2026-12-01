@@ -1,10 +1,14 @@
 # app/features/interview_simulation/service.py
+import logging
+
 from .resume_reader import extract_resume_text
 from .stt import transcribe_uploaded_audio
 from .llm import generate_question, generate_feedback, generate_final_report
 #from .tts import synthesize as tts_synthesize
 from .config import NUM_QUESTIONS
 from . import session_store, emotion_analyzer
+
+logger = logging.getLogger(__name__)
 
 async def start_session(resume_file, job_description: str, domain: str, student_id: str | None = None):
     raw = await resume_file.read()
@@ -117,32 +121,63 @@ async def submit_answer(session_id: str, audio_file):
         "isFollowup": False,
     }
 
+def _fallback_summary(session: dict) -> str:
+    domain = ((session.get("context") or {}).get("domain") or "this role").strip()
+    count = len(session.get("all_qa") or [])
+    if count:
+        return f"Completed a {count}-question mock interview for {domain}. A written session summary was not available."
+    return "Interview ended before a written summary was available."
+
+
+def _emotion_summary(session: dict) -> dict:
+    dominants = [e.get("dominant") for e in session.get("all_emotions") or [] if e.get("dominant")]
+    overall = max(set(dominants), key=dominants.count) if dominants else "Neutral"
+    return {"overall_dominant": overall}
+
+
+def _persist_interview(session: dict, summary: str) -> None:
+    if session.get("persisted") or session.get("persisting"):
+        return
+    student_id = session.get("student_id")
+    if not student_id or not session.get("all_qa"):
+        return
+    from app.features.dashboard.service import record_interview
+
+    session["persisting"] = True
+    ctx = session.get("context") or {}
+    try:
+        record_interview(
+            student_id,
+            ctx.get("domain") or "",
+            ctx.get("job_description") or "",
+            summary,
+            _emotion_summary(session),
+        )
+    except Exception:
+        session["persisting"] = False
+        raise
+    session["persisted"] = True
+    session["persisting"] = False
+    session["final_report"] = summary
+
+
 async def get_final_report(session_id: str):
     session = session_store.get_session(session_id)
-    final_report = generate_final_report(session["all_qa"], context=session["context"])
+    try:
+        final_report = generate_final_report(session["all_qa"], context=session["context"])
+    except Exception:
+        logger.exception("Final interview report could not be generated for %s", session_id)
+        final_report = _fallback_summary(session)
 
-    dominants = [e["dominant"] for e in session["all_emotions"]]
-    overall = max(set(dominants), key=dominants.count) if dominants else "Neutral"
-    emotion_summary = {"overall_dominant": overall, "per_question": session["all_emotions"]}
-
-    student_id = session.get("student_id")
-    if student_id:
-        try:
-            from app.features.dashboard.service import record_interview
-            ctx = session.get("context") or {}
-            record_interview(
-                student_id,
-                ctx.get("domain") or "",
-                ctx.get("job_description") or "",
-                final_report,
-                emotion_summary,
-            )
-        except Exception:
-            pass
+    emotion_summary = _emotion_summary(session)
+    try:
+        _persist_interview(session, final_report)
+    except Exception:
+        logger.exception("Could not store interview %s on the dashboard", session_id)
 
     return {
         "finalReport": final_report,
-        "emotionSummary": emotion_summary,
+        "emotionSummary": {"overall_dominant": emotion_summary["overall_dominant"]},
     }
 
 # Uncomment this to use edge TTS for TTS
@@ -151,4 +186,13 @@ async def get_final_report(session_id: str):
 '''
 
 async def close_session(session_id: str):
+    try:
+        session = session_store.get_session(session_id)
+    except KeyError:
+        return
+    if not session.get("persisted") and session.get("all_qa"):
+        try:
+            _persist_interview(session, session.get("final_report") or _fallback_summary(session))
+        except Exception:
+            logger.exception("Could not store interview %s when the session ended", session_id)
     session_store.delete_session(session_id)

@@ -229,7 +229,7 @@ export default function Dashboard() {
             <Link to="/interview">Start interview</Link>
           </div>
           {interviews.length === 0 ? (
-            <p className="muted dash-empty">Completed mock interviews and feedback will appear here.</p>
+            <p className="muted dash-empty">Completed mock interviews and their session summaries will appear here.</p>
           ) : (
             <div className="dash-scroll dash-scroll-interviews">
             <ul className="dash-interview-list">

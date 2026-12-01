@@ -4,7 +4,7 @@
 from fastapi import APIRouter, UploadFile, File, Form, Depends
 from .schemas import StartResponse, AnswerResponse, ReportResponse
 from . import service
-from app.shared.auth.dependencies import get_optional_student
+from app.shared.auth.dependencies import get_current_student
 
 router = APIRouter(prefix="/api/interview-simulation", tags=["interview-simulation"])
 
@@ -13,10 +13,9 @@ async def start_session(
     resume: UploadFile = File(...),
     job_description: str = Form(...),
     domain: str = Form(...),
-    student=Depends(get_optional_student),
+    student=Depends(get_current_student),
 ):
-    student_id = student["student_id"] if student else None
-    return await service.start_session(resume, job_description, domain, student_id=student_id)
+    return await service.start_session(resume, job_description, domain, student_id=student["student_id"])
 
 @router.post("/sessions/{session_id}/emotion-frame")
 async def submit_emotion_frame(session_id: str, frame: UploadFile = File(...)):
