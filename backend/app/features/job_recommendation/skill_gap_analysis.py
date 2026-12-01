@@ -272,6 +272,8 @@ def analyze_recommendations(
             "job_index": rec.get("job_index"),
             "title": title,
             "company": rec.get("company", ""),
+            "job_description": str(rec.get("description") or "")[:6000],
+            "job_skills": job_skills,
             "matching_skills": matching,
             "missing_skills": missing_trimmed,
             "match_ratio": round(len(matching) / len(job_skills), 2) if job_skills else 0.0,

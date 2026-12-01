@@ -38,7 +38,7 @@ import matplotlib
 matplotlib.use("Agg")  # headless -- this runs from a terminal, not a notebook
 import matplotlib.pyplot as plt
 
-from data.db_loader import get_engine  # noqa: E402
+from app.features.adaptive_aptitude.data.db_loader import get_engine  # noqa: E402
 
 TOP_LEVEL_METRICS = [
     "roc_auc", "pr_auc", "brier_score", "log_loss", "calibration_error",

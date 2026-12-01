@@ -47,6 +47,7 @@ class TailoredResumeResponse(BaseModel):
     summary: str
     focus: List[str] = Field(default_factory=list)
     tailoredFromOriginal: bool = True
+    usedLlm: bool = False
     downloadPath: str = ""
 
 class SkillGapJob(BaseModel):

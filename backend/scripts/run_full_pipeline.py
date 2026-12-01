@@ -32,6 +32,9 @@ import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(SCRIPT_DIR)
+FEATURE_DIR = os.path.join(BASE_DIR, "app", "features", "adaptive_aptitude")
+DATA_DIR = os.path.join(FEATURE_DIR, "data")
+DB_DIR = os.path.join(FEATURE_DIR, "db")
 
 
 def run_step(description, cmd):
@@ -59,8 +62,8 @@ def run_sql_step(description, sql_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--clean", default="questions_clean.json")
-    ap.add_argument("--images", default="questions_with_image.json")
+    ap.add_argument("--clean", default=os.path.join(DATA_DIR, "questions_clean.json"))
+    ap.add_argument("--images", default=os.path.join(DATA_DIR, "questions_with_image.json"))
     ap.add_argument("--report-dir", default=os.path.join(BASE_DIR, "reports"))
     ap.add_argument("--skip-schema", action="store_true",
                      help="Skip re-applying schema_extended.sql (use if you know it's already current)")
@@ -70,7 +73,7 @@ def main():
 
     if not args.skip_schema:
         run_sql_step("Step 1/5: Ensure extended schema is up to date",
-                     os.path.join(BASE_DIR, "db", "schema_extended.sql"))
+                     os.path.join(DB_DIR, "schema_extended.sql"))
     else:
         print("Skipping schema step (--skip-schema)")
 

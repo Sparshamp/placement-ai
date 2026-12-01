@@ -16,8 +16,9 @@ export default function TailoredResume({ result, downloadUrl, onClose }) {
 
       <p>{result.summary}</p>
       <p className="faint">
-        This version reorganizes and emphasizes information already in your resume.
-        It does not add experience, skills, or credentials you did not provide.
+        {result.usedLlm
+          ? "Ollama tailored this resume using your original resume and the selected job description. Candidate claims are checked against source text."
+          : "Ollama was unavailable. This version uses a local reorder of your existing resume content."}
       </p>
 
       {result.focus?.length > 0 && (
