@@ -308,20 +308,6 @@
   font-size: 0.78rem;
 }
 
-.emotion-pill {
-  display: inline-flex;
-  padding: 0.12em 0.55em;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--accent-mastery);
-  white-space: nowrap;
-}
-
-.dash-interview-list .dash-interview-summary {
-  color: var(--text);
-  white-space: pre-wrap;
-}
-
 .dash-table-wrap {
   overflow-x: auto;
 }

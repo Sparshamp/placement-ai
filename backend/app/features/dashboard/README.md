@@ -1,7 +1,7 @@
 # Dashboard
 
 Authenticated home page at `/`: profile, saved resume, practice mastery and
-answer activity, and completed interview summaries. The root
+answer activity, and completed mock interviews (role and date). The root
 [README](../../../../README.md) describes the full application startup.
 
 ## Data

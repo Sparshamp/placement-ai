@@ -18,6 +18,9 @@ export default function InterviewPage() {
   } = useInterviewSession();
 
   const introSpokenRef = useRef(false);
+  // Resolves when the last spoken feedback has finished, so the final report
+  // does not start talking over (and cancel) the feedback for the last answer.
+  const feedbackSpeechRef = useRef(Promise.resolve());
 
   // Speaks the intro + first question exactly once, right after start()
   useEffect(() => {
@@ -32,19 +35,22 @@ export default function InterviewPage() {
   }, [sessionId, prompt, intro]);
 
   useEffect(() => { if (done) fetchReport(); }, [done, fetchReport]);
-  useEffect(() => { if (report?.finalReport) speak(report.finalReport); }, [report]);
+  useEffect(() => {
+    if (!report?.finalReport) return;
+    feedbackSpeechRef.current.then(() => speak(report.finalReport));
+  }, [report]);
 
-  // Every subsequent answer: speak feedback (if any) THEN the next thing, in strict order
+  // Every answer: speak the feedback on it, THEN the next question (a follow-up
+  // or the next main question), in strict order.
   const handleSubmitAnswer = async (blob) => {
     const res = await answer(blob);
     if (!res) return;
 
-    if (res.isFollowup) {
-      await speak(res.feedback);          // the follow-up question itself
-    } else {
+    feedbackSpeechRef.current = (async () => {
       if (res.feedback) await speak(res.feedback);
       if (res.nextQuestion) await speak(res.nextQuestion);
-    }
+    })();
+    await feedbackSpeechRef.current;
   };
 
   if (!sessionId) {

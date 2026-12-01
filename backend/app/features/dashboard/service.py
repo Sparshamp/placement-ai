@@ -93,22 +93,14 @@ def download_resume(student_id: str) -> tuple[bytes, str, str]:
 
 
 def record_interview(student_id: str, domain: str, job_description: str, qa_summary: str, facial_analysis: dict) -> None:
-    if not student_id:
-        raise ValueError("Cannot store an interview without a student id.")
     engine = db.get_engine()
     with engine.begin() as conn:
         conn.exec_driver_sql(
             """
             INSERT INTO interviews (student_id, domain, job_description, qa_summary, facial_analysis)
-            VALUES (%s, %s, %s, %s, CAST(%s AS jsonb))
+            VALUES (%s, %s, %s, %s, %s)
             """,
-            (
-                student_id,
-                domain or "",
-                (job_description or "")[:4000],
-                qa_summary or "",
-                json.dumps(facial_analysis or {}),
-            ),
+            (student_id, domain or "", (job_description or "")[:4000], qa_summary or "", json.dumps(facial_analysis or {})),
         )
 
 
@@ -209,7 +201,7 @@ def get_overview(student_id: str) -> dict:
         try:
             interviews = conn.exec_driver_sql(
                 """
-                SELECT interview_id, domain, qa_summary, facial_analysis, created_at
+                SELECT interview_id, domain, created_at
                 FROM interviews WHERE student_id = %s
                 ORDER BY created_at DESC LIMIT 50
                 """,
@@ -220,7 +212,6 @@ def get_overview(student_id: str) -> dict:
                 (student_id,),
             ).scalar() or 0
         except Exception:
-            logger.exception("Could not load interview history for %s", student_id)
             interviews = []
 
         try:
@@ -258,21 +249,14 @@ def get_overview(student_id: str) -> dict:
     total_correct = sum(int(s["accuracy"] * s["total_attempts"]) for s in subject_list)
     overall_accuracy = round(total_correct / total_attempts, 3) if total_attempts else 0.0
 
-    interview_list = []
-    for item in interviews:
-        facial = item.get("facial_analysis") or {}
-        if isinstance(facial, str):
-            try:
-                facial = json.loads(facial)
-            except json.JSONDecodeError:
-                facial = {}
-        interview_list.append({
+    interview_list = [
+        {
             "interviewId": str(item["interview_id"]),
             "domain": item.get("domain") or "",
-            "summary": item.get("qa_summary") or "",
-            "overallEmotion": (facial or {}).get("overall_dominant") or "Neutral",
             "createdAt": _iso(item.get("created_at")),
-        })
+        }
+        for item in interviews
+    ]
 
     adaptive_list = []
     for item in adaptive_rows:

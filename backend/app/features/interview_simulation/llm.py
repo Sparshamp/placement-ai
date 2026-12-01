@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import requests
-from .config import OLLAMA_BASE_URL, OLLAMA_MODEL, NUM_QUESTIONS
+import re
+from .config import OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_NUM_CTX, NUM_QUESTIONS
 
 
 # ── Raw completion ────────────────────────────────────────────
@@ -18,17 +19,24 @@ from .config import OLLAMA_BASE_URL, OLLAMA_MODEL, NUM_QUESTIONS
 def ollama_chat(system_prompt: str,
                 user_message: str,
                 temperature: float = 0.7,
-                stream: bool = False) -> str:
+                stream: bool = False,
+                json_mode: bool = False,
+                max_tokens: int | None = None) -> str:
     url     = f"{OLLAMA_BASE_URL}/api/chat"
+    options = {"temperature": temperature, "num_ctx": OLLAMA_NUM_CTX}
+    if max_tokens:
+        options["num_predict"] = max_tokens
     payload = {
         "model":    OLLAMA_MODEL,
         "stream":   stream,
-        "options":  {"temperature": temperature},
+        "options":  options,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user",   "content": user_message},
         ],
     }
+    if json_mode:
+        payload["format"] = "json"
 
     try:
         resp = requests.post(url, json=payload, timeout=120)
@@ -136,36 +144,221 @@ def generate_question(question_number: int,
     return ollama_chat(system, user_msg, temperature=0.75)
 
 
-def generate_feedback(question: str,
-                      answer: str,
-                      previous_qa: list[dict] | None = None,
-                      context: dict | None = None) -> str:
+# ── Feedback + next question (one call per answer) ───────────
+
+NO_ANSWER = "[No answer detected]"
+VERDICTS = {"strong", "good", "needs_work"}
+
+_STAGE_HINT = {
+    "intro": "This was the opening question about the student's background. Judge clarity, "
+             "structure and relevance to the role. Do not grade facts.",
+    "closing": "This was the closing question about motivation and growth. Judge how specific, "
+               "honest and role-relevant the answer was. Do not grade facts.",
+    "technical": "This was a technical or experience question. Judge correctness first, then "
+                 "completeness and depth. If the student said something factually wrong, say so.",
+}
+
+
+def _stage(q_num: int, total: int) -> str:
+    if q_num <= 2:
+        return "intro"
+    if q_num >= total:
+        return "closing"
+    return "technical"
+
+
+def _build_coach_prompt(context: dict) -> str:
+    domain          = context.get("domain", "Software Engineering")
+    resume_text     = context.get("resume", "Not provided")
+    job_description = context.get("job_description", "Not provided")
+    return f"""You are an experienced interview coach running a PRACTICE interview for a student
+applying for {domain} roles. After every answer you give honest, specific feedback so the
+student actually learns something, then the interview continues.
+
+Your style:
+- Direct and kind. Talk to the student as "you". Plain spoken English, no markdown, no lists.
+- Be accurate. Never praise something that was wrong. Never invent things the student did not say.
+- Never open with filler like "Great answer!", "Certainly!" or "Got it".
+- The answer is a speech-to-text transcript. Ignore small transcription slips.
+
+Student's resume:
+{resume_text[:2500]}
+
+Job description:
+{job_description[:1500]}"""
+
+
+def _clean_line(value, max_words: int) -> str:
+    text = re.sub(r"[*_`#>]+", "", str(value or ""))
+    text = re.sub(r"\s+", " ", text).strip().strip('"')
+    words = text.split()
+    if len(words) > max_words:
+        text = " ".join(words[:max_words]).rstrip(",;:- ")
+        if not text.endswith((".", "?", "!")):
+            text += "."
+    return text
+
+
+def _is_blank_answer(answer: str) -> bool:
+    cleaned = (answer or "").strip()
+    return cleaned == NO_ANSWER or len(cleaned.split()) < 2
+
+
+def compose_spoken_feedback(detail: dict) -> str:
+    return " ".join(p for p in (detail.get("wentWell", ""), detail.get("improve", "")) if p).strip()
+
+
+def _brief_history(previous_qa: list[dict] | None) -> str:
+    if not previous_qa:
+        return "None yet."
+    return "\n".join(
+        f"Q{i}: {qa['question']}\nA{i}: {str(qa['answer'])[:250]}"
+        for i, qa in enumerate(previous_qa, 1)
+    )
+
+
+def _build_turn_message(question, answer, previous_qa, parent_qa, q_num, total, is_followup) -> str:
+    stage = _STAGE_HINT[_stage(q_num, total)]
+    if is_followup and parent_qa:
+        asked = (
+            f'Original question: "{parent_qa["question"]}"\n'
+            f'Student\'s first answer: "{str(parent_qa["answer"]).split(" | Follow-up:")[0][:600]}"\n'
+            f'Follow-up question you then asked: "{question}"'
+        )
+        what = "The student's answer to the FOLLOW-UP question"
+    else:
+        asked = f'Question asked: "{question}"'
+        what = "The student's answer"
+
+    last = q_num >= total
+    if is_followup:
+        follow_rule = '- "follow_up": must be "" because this answer was already a follow-up.'
+    else:
+        follow_rule = (
+            '- "follow_up": ONE short spoken question that probes the weakest or vaguest part of '
+            'the answer, ONLY if a pointed probe would help the student show more. Otherwise "".'
+        )
+    if last and is_followup:
+        next_rule = '- "next_question": "" (the interview ends after this answer).'
+    elif last:
+        next_rule = ('- "next_question": "" (the interview ends after this answer, unless you set '
+                     '"follow_up").')
+    else:
+        next_rule = (
+            f'- "next_question": {_question_style(q_num + 1, total)} Do not repeat a topic already '
+            'covered. Use "" if you set "follow_up" (you will ask the next question afterwards).'
+        )
+
+    return f"""Stage: {stage}
+
+{asked}
+{what}: "{answer[:1500]}"
+
+Earlier in this interview:
+{_brief_history(previous_qa)}
+
+Return ONLY a JSON object with exactly these keys:
+{{"verdict": "...", "went_well": "...", "improve": "...", "follow_up": "...", "next_question": "..."}}
+
+Rules for each key:
+- "verdict": "strong" if correct, relevant and reasonably complete; "good" if mostly right but
+  missing something; "needs_work" if wrong, off-topic, vague or very thin.
+- "went_well": one sentence, at most 20 words, naming something SPECIFIC the student actually said
+  that was right or effective. If nothing was right, briefly acknowledge the attempt. Do not invent praise.
+- "improve": at most 35 words. If the answer contains a mistake, name it and give the correct fact in
+  one sentence. If something important is missing, name exactly what. If the answer was already
+  strong, give one concrete way to make it sharper.
+{follow_rule}
+{next_rule}"""
+
+
+def _parse_turn(raw: str, allow_follow_up: bool) -> dict:
+    text = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip()).strip()
+    start = text.find("{")
+    if start == -1:
+        raise ValueError("no JSON object in model output")
+    data, _ = json.JSONDecoder().raw_decode(text[start:])
+    if not isinstance(data, dict):
+        raise ValueError("model output is not an object")
+
+    improve = _clean_line(data.get("improve"), 45)
+    if not improve:
+        raise ValueError("model gave no 'improve' feedback")
+    verdict = str(data.get("verdict") or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if verdict not in VERDICTS:
+        verdict = "good"
+
+    follow_up = _clean_line(data.get("follow_up"), 40) if allow_follow_up else ""
+    if follow_up and not follow_up.endswith("?"):
+        follow_up = ""          # a follow-up has to be a question
+    return {
+        "feedback": {
+            "verdict": verdict,
+            "wentWell": _clean_line(data.get("went_well"), 28),
+            "improve": improve,
+        },
+        "follow_up": follow_up,
+        "next_question": _clean_line(data.get("next_question"), 45),
+    }
+
+
+def generate_turn(question: str,
+                  answer: str,
+                  previous_qa: list[dict] | None,
+                  parent_qa: dict | None,
+                  context: dict | None,
+                  q_num: int,
+                  total: int = NUM_QUESTIONS,
+                  is_followup: bool = False) -> dict:
     """
-    Short, human, reactive feedback — 2 sentences max.
-    If something is missing, ask them to elaborate (don't explain it).
-    If the feedback is a follow-up question, end with '?'.
+    One model call that returns feedback on THIS answer, an optional follow-up
+    question and the next question.
+
+    Returns {"feedback": {verdict, wentWell, improve}, "follow_up": str, "next_question": str}.
+    "next_question" may be empty; the caller falls back to generate_question().
+    Raises RuntimeError only if Ollama itself is unreachable.
     """
     context = context or {}
-    system  = _build_system_prompt(context)
 
-    covered = ""
-    if previous_qa:
-        covered = "Topics already covered: " + " | ".join(qa["question"] for qa in previous_qa)
+    if _is_blank_answer(answer):
+        return {
+            "feedback": {
+                "verdict": "needs_work",
+                "wentWell": "",
+                "improve": ("I couldn't pick up an answer to that one. Take a moment to think, "
+                            "then speak clearly toward the mic, even a short answer helps."),
+            },
+            "follow_up": "",
+            "next_question": "",
+        }
 
-    user_msg = f"""
-The candidate just answered: "{question}"
-Their answer: "{answer}"
-{covered}
+    system = _build_coach_prompt(context)
+    message = _build_turn_message(question, answer, previous_qa, parent_qa, q_num, total, is_followup)
 
-React in 1-2 sentences as a human interviewer:
-- If solid: brief genuine reaction + optionally probe one specific thing deeper (end with "?").
-- If weak or incomplete: ask them to elaborate on the thin part (end with "?").
-- If interesting: pick up on it naturally.
+    last_error = ""
+    for attempt in range(2):
+        user_msg = message if not attempt else (
+            f"{message}\n\nYour previous reply was unusable ({last_error}). "
+            "Return one valid JSON object only."
+        )
+        try:
+            raw = ollama_chat(system, user_msg, temperature=0.3, json_mode=True, max_tokens=450)
+            return _parse_turn(raw, allow_follow_up=not is_followup)
+        except RuntimeError:
+            raise                      # Ollama unreachable: let the API report it
+        except Exception as exc:       # bad JSON / empty feedback: retry once
+            last_error = str(exc)
 
-Never say "you should have said" or "you could have mentioned".
-Output only your spoken response. No labels, no preamble.
-"""
-    return ollama_chat(system, user_msg, temperature=0.65)
+    return {
+        "feedback": {
+            "verdict": "unrated",
+            "wentWell": "",
+            "improve": ("I couldn't generate detailed feedback for that answer. Compare it with "
+                        "the key points of the question yourself and note what you would add."),
+        },
+        "follow_up": "",
+        "next_question": "",
+    }
 
 
 def generate_final_report(all_qa: list[dict],

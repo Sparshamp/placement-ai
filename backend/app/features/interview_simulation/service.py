@@ -1,14 +1,10 @@
 # app/features/interview_simulation/service.py
-import logging
-
 from .resume_reader import extract_resume_text
 from .stt import transcribe_uploaded_audio
-from .llm import generate_question, generate_feedback, generate_final_report
+from .llm import generate_question, generate_turn, generate_final_report, compose_spoken_feedback
 #from .tts import synthesize as tts_synthesize
 from .config import NUM_QUESTIONS
 from . import session_store, emotion_analyzer
-
-logger = logging.getLogger(__name__)
 
 async def start_session(resume_file, job_description: str, domain: str, student_id: str | None = None):
     raw = await resume_file.read()
@@ -64,56 +60,61 @@ async def submit_answer(session_id: str, audio_file):
     emotion = _aggregate_emotions(session["current_question_emotions"])
     session["current_question_emotions"] = []   # reset for next question
 
-    # ── Case 1: this answer is a response to a FOLLOW-UP question ──
-    if session["awaiting_followup"]:
-        session["all_qa"][-1]["answer"] += f" | Follow-up: {answer_text}"
-        session["awaiting_followup"] = False
-
-        done = session["q_num"] >= NUM_QUESTIONS
-        next_question = None
-        if not done:
-            session["q_num"] += 1
-            next_question = generate_question(session["q_num"], session["all_qa"], context=session["context"])
-            session["current_question"] = next_question
-
-        return {
-            "feedback": "Got it, thank you.",
-            "emotion": emotion,
-            "nextQuestion": next_question,
-            "questionNum": session["q_num"],
-            "done": done,
-            "isFollowup": False,
-        }
-
-    # ── Case 2: this answer is a response to the MAIN question ──
+    is_followup = session["awaiting_followup"]
     question = session["current_question"]
-    feedback = generate_feedback(question, answer_text, previous_qa=session["all_qa"], context=session["context"])
+    q_num = session["q_num"]
+    all_qa = session["all_qa"]
 
-    session["all_qa"].append({"question": question, "answer": answer_text, "feedback": feedback})
-    session["all_emotions"].append({"question_num": session["q_num"], **emotion})
+    # One model call: feedback on THIS answer + optional follow-up + next question.
+    # For a follow-up answer, the original Q&A is passed as context, not as history.
+    turn = generate_turn(
+        question=question,
+        answer=answer_text,
+        previous_qa=all_qa[:-1] if is_followup else all_qa,
+        parent_qa=all_qa[-1] if is_followup else None,
+        context=session["context"],
+        q_num=q_num,
+        total=NUM_QUESTIONS,
+        is_followup=is_followup,
+    )
+    detail = turn["feedback"]
+    spoken = compose_spoken_feedback(detail)
+    session["feedback_log"].append({"question": question, "isFollowup": is_followup, **detail})
 
-    # If feedback ends with "?", it IS a follow-up question — matches your original logic
-    if feedback.strip().endswith("?"):
-        session["awaiting_followup"] = True
-        session["current_question"] = feedback
-        return {
-            "feedback": feedback,
-            "emotion": emotion,
-            "nextQuestion": None,
-            "questionNum": session["q_num"],
-            "done": False,
-            "isFollowup": True,
-        }
+    if is_followup:
+        all_qa[-1]["answer"] += f" | Follow-up: {answer_text}"
+        all_qa[-1]["feedback"] += f" {spoken}"
+        session["awaiting_followup"] = False
+    else:
+        all_qa.append({"question": question, "answer": answer_text, "feedback": spoken})
+        session["all_emotions"].append({"question_num": q_num, **emotion})
 
-    done = session["q_num"] >= NUM_QUESTIONS
+        # The model wants to probe this answer: ask the follow-up before moving on.
+        if turn["follow_up"]:
+            session["awaiting_followup"] = True
+            session["current_question"] = turn["follow_up"]
+            return {
+                "feedback": spoken,
+                "feedbackDetail": detail,
+                "emotion": emotion,
+                "nextQuestion": turn["follow_up"],
+                "questionNum": q_num,
+                "done": False,
+                "isFollowup": True,
+            }
+
+    done = q_num >= NUM_QUESTIONS
     next_question = None
     if not done:
         session["q_num"] += 1
-        next_question = generate_question(session["q_num"], session["all_qa"], context=session["context"])
+        next_question = turn["next_question"] or generate_question(
+            session["q_num"], all_qa, context=session["context"]
+        )
         session["current_question"] = next_question
 
     return {
-        "feedback": feedback,
+        "feedback": spoken,
+        "feedbackDetail": detail,
         "emotion": emotion,
         "nextQuestion": next_question,
         "questionNum": session["q_num"],
@@ -121,63 +122,33 @@ async def submit_answer(session_id: str, audio_file):
         "isFollowup": False,
     }
 
-def _fallback_summary(session: dict) -> str:
-    domain = ((session.get("context") or {}).get("domain") or "this role").strip()
-    count = len(session.get("all_qa") or [])
-    if count:
-        return f"Completed a {count}-question mock interview for {domain}. A written session summary was not available."
-    return "Interview ended before a written summary was available."
-
-
-def _emotion_summary(session: dict) -> dict:
-    dominants = [e.get("dominant") for e in session.get("all_emotions") or [] if e.get("dominant")]
-    overall = max(set(dominants), key=dominants.count) if dominants else "Neutral"
-    return {"overall_dominant": overall}
-
-
-def _persist_interview(session: dict, summary: str) -> None:
-    if session.get("persisted") or session.get("persisting"):
-        return
-    student_id = session.get("student_id")
-    if not student_id or not session.get("all_qa"):
-        return
-    from app.features.dashboard.service import record_interview
-
-    session["persisting"] = True
-    ctx = session.get("context") or {}
-    try:
-        record_interview(
-            student_id,
-            ctx.get("domain") or "",
-            ctx.get("job_description") or "",
-            summary,
-            _emotion_summary(session),
-        )
-    except Exception:
-        session["persisting"] = False
-        raise
-    session["persisted"] = True
-    session["persisting"] = False
-    session["final_report"] = summary
-
-
 async def get_final_report(session_id: str):
     session = session_store.get_session(session_id)
-    try:
-        final_report = generate_final_report(session["all_qa"], context=session["context"])
-    except Exception:
-        logger.exception("Final interview report could not be generated for %s", session_id)
-        final_report = _fallback_summary(session)
+    final_report = generate_final_report(session["all_qa"], context=session["context"])
 
-    emotion_summary = _emotion_summary(session)
-    try:
-        _persist_interview(session, final_report)
-    except Exception:
-        logger.exception("Could not store interview %s on the dashboard", session_id)
+    dominants = [e["dominant"] for e in session["all_emotions"]]
+    overall = max(set(dominants), key=dominants.count) if dominants else "Neutral"
+    emotion_summary = {"overall_dominant": overall, "per_question": session["all_emotions"]}
+
+    student_id = session.get("student_id")
+    if student_id:
+        try:
+            from app.features.dashboard.service import record_interview
+            ctx = session.get("context") or {}
+            record_interview(
+                student_id,
+                ctx.get("domain") or "",
+                ctx.get("job_description") or "",
+                final_report,
+                emotion_summary,
+            )
+        except Exception:
+            pass
 
     return {
         "finalReport": final_report,
-        "emotionSummary": {"overall_dominant": emotion_summary["overall_dominant"]},
+        "emotionSummary": emotion_summary,
+        "questionFeedback": session["feedback_log"],
     }
 
 # Uncomment this to use edge TTS for TTS
@@ -186,13 +157,4 @@ async def get_final_report(session_id: str):
 '''
 
 async def close_session(session_id: str):
-    try:
-        session = session_store.get_session(session_id)
-    except KeyError:
-        return
-    if not session.get("persisted") and session.get("all_qa"):
-        try:
-            _persist_interview(session, session.get("final_report") or _fallback_summary(session))
-        except Exception:
-            logger.exception("Could not store interview %s when the session ended", session_id)
     session_store.delete_session(session_id)

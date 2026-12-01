@@ -37,9 +37,7 @@ const overview = {
     {
       interviewId: "i1",
       domain: "Backend",
-      overallEmotion: "Calm",
       createdAt: "2026-11-30T11:00:00Z",
-      summary: "Clear answers on APIs.",
     },
   ],
   history: [],
@@ -71,7 +69,9 @@ describe("Dashboard", () => {
     expect(document.querySelector(".dash-scroll-interviews")).toBeTruthy();
     expect(screen.getByText("Programming & DSA")).toBeInTheDocument();
     expect(screen.getByText("Backend")).toBeInTheDocument();
-    expect(screen.getByText("Clear answers on APIs.")).toBeInTheDocument();
+    // Interview history shows only the role and date: no summary text, no emotion pill.
+    expect(document.querySelector(".emotion-pill")).toBeNull();
+    expect(document.querySelector(".dash-interview-summary")).toBeNull();
     expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
     expect(screen.queryByText("Latest 20")).not.toBeInTheDocument();
   });

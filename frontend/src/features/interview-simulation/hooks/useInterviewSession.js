@@ -27,14 +27,14 @@ export function useInterviewSession() {
     const res = await interviewApi.submitAnswer(sessionId, blob);
     setEmotion(res.emotion);
 
-    if (res.isFollowup) {
-      setPrompt(res.feedback);
-      setLastFeedback(null);
-    } else {
-      setLastFeedback(res.feedback);
-      setPrompt(res.nextQuestion);
-      setDone(res.done);
-    }
+    // Every answer now gets its own feedback. nextQuestion is the follow-up
+    // (isFollowup) or the next main question; it is empty after the last answer.
+    setLastFeedback(
+      res.feedbackDetail ||
+        (res.feedback ? { verdict: "unrated", wentWell: "", improve: res.feedback } : null),
+    );
+    if (res.nextQuestion) setPrompt(res.nextQuestion);
+    setDone(res.done);
     setLoading(false);
     return res;
   }, [sessionId]);

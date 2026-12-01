@@ -230,6 +230,71 @@
   color: var(--ink-soft);
 }
 
+.feedback-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.feedback-head h3 {
+  margin: 0;
+}
+
+.feedback-row {
+  border-left: 3px solid var(--border);
+  padding: 2px 0 2px 12px;
+  margin-top: 10px;
+}
+
+.feedback-row--good {
+  border-left-color: var(--accent-correct);
+}
+
+.feedback-row--improve {
+  border-left-color: var(--accent-mastery);
+}
+
+.feedback-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-bottom: 2px;
+}
+
+.feedback-row p {
+  line-height: 1.5;
+}
+
+.verdict-chip {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.verdict-chip--strong {
+  color: var(--accent-correct);
+  border-color: color-mix(in srgb, var(--accent-correct) 50%, var(--border));
+}
+
+.verdict-chip--good {
+  color: var(--accent-focus);
+  border-color: color-mix(in srgb, var(--accent-focus) 50%, var(--border));
+}
+
+.verdict-chip--needs_work {
+  color: var(--accent-mastery);
+  border-color: color-mix(in srgb, var(--accent-mastery) 50%, var(--border));
+}
+
 /* ── Final report ───────────────────────────── */
 
 .final-report {
@@ -255,6 +320,59 @@
   white-space: pre-wrap;
   color: var(--ink);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.final-report .review h3 {
+  font-size: 16px;
+  margin: 8px 0 10px;
+}
+
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 18px 16px;
+}
+
+.review-item .feedback-row p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.review-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.review-question {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.review-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--ink-soft);
 }
 
 .final-report .emotion-summary {

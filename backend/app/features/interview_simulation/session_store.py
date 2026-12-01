@@ -10,6 +10,7 @@ def create_session(resume_text, job_description, domain, student_id=None) -> str
         "context": {"resume": resume_text, "job_description": job_description, "domain": domain},
         "all_qa": [],
         "all_emotions": [],
+        "feedback_log": [],   # per-answer feedback shown again in the final report
         "current_question_emotions": [],   # NEW — frames collected during the current answer
         "q_num": 1,
         "current_question": None,

@@ -16,6 +16,18 @@ Runtime URLs and model settings are currently constants in `config.py`
 they are not loaded from `backend/.env`. Update that file when the local
 Whisper or Ollama services are hosted elsewhere.
 
+## How feedback works
+
+Each answer makes **one** Ollama call (`llm.generate_turn`) that returns JSON with
+`verdict` (strong / good / needs_work), `went_well`, `improve` (names mistakes and gives
+the correct point), an optional `follow_up` question, and the `next_question`. The reply
+carries `feedbackDetail` for the UI and `feedback` (the same text as one string, for speech).
+If the model returns unusable JSON twice, the answer is marked `unrated` and the interview
+carries on; a missing next question falls back to `generate_question`. Answers to follow-ups
+are evaluated the same way. `GET /report` also returns `questionFeedback`, the feedback for
+every answer including the last one. `OLLAMA_NUM_CTX` (config.py, default 4096) keeps the
+resume, job description and transcript inside the model's context window.
+
 ## API (`/api/interview-simulation`)
 
 | Method | Path |
