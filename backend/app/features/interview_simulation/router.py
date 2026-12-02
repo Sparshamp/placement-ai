@@ -11,12 +11,17 @@ router = APIRouter(prefix="/api/interview-simulation", tags=["interview-simulati
 @router.post("/sessions", response_model=StartResponse)
 async def start_session(
     resume: UploadFile = File(...),
-    job_description: str = Form(...),
-    domain: str = Form(...),
+    job_description: str = Form(""),
+    domain: str = Form(""),
+    job_description_file: UploadFile | None = File(None),
     student=Depends(get_current_student),
 ):
-    return await service.start_session(resume, job_description, domain, student_id=student["student_id"])
-
+    return await service.start_session(
+        resume, job_description, domain,
+        student_id=student["student_id"],
+        job_description_file=job_description_file,
+    )
+    
 @router.post("/sessions/{session_id}/emotion-frame")
 async def submit_emotion_frame(session_id: str, frame: UploadFile = File(...)):
     return await service.record_emotion_frame(session_id, frame)

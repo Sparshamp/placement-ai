@@ -65,11 +65,29 @@ def ollama_chat(system_prompt: str,
 # ── Build system prompt from runtime context ──────────────────
 
 def _build_system_prompt(context: dict) -> str:
-    domain          = context.get("domain", "Software Engineering")
-    resume_text     = context.get("resume", "Not provided")
-    job_description = context.get("job_description", "Not provided")
+    domain          = (context.get("domain") or "").strip()
+    resume_text     = context.get("resume") or "Not provided"
+    job_description = (context.get("job_description") or "").strip()
 
-    return f"""You are a real interviewer at a company hiring for {domain} roles.
+    role_line = (
+        f"You are a real interviewer at a company hiring for {domain} roles."
+        if domain else
+        "You are a real interviewer at a company conducting a general job interview."
+    )
+    if job_description:
+        jd_block = (
+            f"Here is the job description they are applying for:\n{job_description[:2000]}\n\n"
+            "Use both documents to ask targeted, relevant questions and give feedback\n"
+            "specific to this candidate's background and the role requirements."
+        )
+    else:
+        jd_block = (
+            "No job description or target role was provided. Base every question and all "
+            "feedback on the resume only: the candidate's projects, skills, experience and "
+            "education. Do not invent a company or a role."
+        )
+
+    return f"""{role_line}
 You are having a live spoken conversation with a candidate sitting in front of you.
 
 Your personality:
@@ -84,13 +102,33 @@ Your personality:
 Here is the candidate's resume:
 {resume_text[:3000]}
 
-Here is the job description they are applying for:
-{job_description[:2000]}
-
-Use both documents to ask targeted, relevant questions and give feedback
-specific to this candidate's background and the role requirements.
+{jd_block}
 Keep every response under 3 sentences. Never summarise what the candidate just said back to them."""
 
+def _build_coach_prompt(context: dict) -> str:
+    domain          = (context.get("domain") or "").strip()
+    resume_text     = context.get("resume") or "Not provided"
+    job_description = (context.get("job_description") or "").strip()
+    applying = f"applying for {domain} roles" if domain else "preparing for job interviews"
+    jd_block = (
+        f"Job description:\n{job_description[:1500]}"
+        if job_description else
+        "No job description was provided. Judge answers against the resume and general industry expectations."
+    )
+    return f"""You are an experienced interview coach running a PRACTICE interview for a student
+{applying}. After every answer you give honest, specific feedback so the
+student actually learns something, then the interview continues.
+
+Your style:
+- Direct and kind. Talk to the student as "you". Plain spoken English, no markdown, no lists.
+- Be accurate. Never praise something that was wrong. Never invent things the student did not say.
+- Never open with filler like "Great answer!", "Certainly!" or "Got it".
+- The answer is a speech-to-text transcript. Ignore small transcription slips.
+
+Student's resume:
+{resume_text[:2500]}
+
+{jd_block}"""
 
 # ── Question style per slot ───────────────────────────────────
 

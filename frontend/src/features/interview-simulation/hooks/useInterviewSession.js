@@ -12,10 +12,9 @@ export function useInterviewSession() {
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState(null);
 
-  const start = useCallback(async (resumeFile, jobDescription, domain) => {
+  const start = useCallback(async (resumeFile, jobDescription, domain, jobDescriptionFile) => {
     setLoading(true);
-    const res = await interviewApi.start(resumeFile, jobDescription, domain);
-    setSessionId(res.sessionId);
+    const res = await interviewApi.start(resumeFile, jobDescription, domain, jobDescriptionFile);    setSessionId(res.sessionId);
     setIntro(res.intro);
     setPrompt(res.question);
     setLoading(false);

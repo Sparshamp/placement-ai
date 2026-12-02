@@ -62,7 +62,7 @@ export default function InterviewPage() {
           <FeatureCard
             icon={<TargetIcon />}
             title="Realistic Practice"
-            description="Questions generated from your resume and the actual job description."
+            description="Questions generated from your resume and job description."
           />
           <FeatureCard
             icon={<ChartIcon />}

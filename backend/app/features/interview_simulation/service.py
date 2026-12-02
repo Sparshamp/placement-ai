@@ -1,22 +1,41 @@
 # app/features/interview_simulation/service.py
 from .resume_reader import extract_resume_text
+from fastapi import HTTPException
 from .stt import transcribe_uploaded_audio
 from .llm import generate_question, generate_turn, generate_final_report, compose_spoken_feedback
 #from .tts import synthesize as tts_synthesize
 from .config import NUM_QUESTIONS
 from . import session_store, emotion_analyzer
 
-async def start_session(resume_file, job_description: str, domain: str, student_id: str | None = None):
-    raw = await resume_file.read()
-    resume_text = extract_resume_text(raw, resume_file.filename)
+async def _read_upload(upload, label: str) -> str:
+    raw = await upload.read()
+    try:
+        return extract_resume_text(raw, upload.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"{label}: {exc}")
+    except Exception:
+        raise HTTPException(status_code=400, detail=f"{label}: could not read this file.")
+
+async def start_session(resume_file, job_description: str = "", domain: str = "",
+                        student_id: str | None = None, job_description_file=None):
+    resume_text = await _read_upload(resume_file, "Resume")
+    if not resume_text:
+        raise HTTPException(status_code=400, detail="Resume: no readable text found in the file.")
+
+    # The job description is optional: typed text, an uploaded file, both, or neither.
+    jd_parts = [(job_description or "").strip()]
+    if job_description_file is not None and job_description_file.filename:
+        jd_parts.append(await _read_upload(job_description_file, "Job description"))
+    job_description = "\n\n".join(p for p in jd_parts if p)
+    domain = (domain or "").strip()
 
     session_id = session_store.create_session(resume_text, job_description, domain, student_id=student_id)
     session = session_store.get_session(session_id)
 
     intro = (
-        f"Welcome to your mock interview for {domain}. "
-        f"I will ask you {NUM_QUESTIONS} questions one by one. Let's begin."
-    )
+        f"Welcome to your mock interview for {domain}. " if domain
+        else "Welcome to your mock interview. "
+    ) + f"I will ask you {NUM_QUESTIONS} questions one by one. Let's begin."
 
     question = generate_question(1, [], context=session["context"])
     session["current_question"] = question
@@ -137,7 +156,7 @@ async def get_final_report(session_id: str):
             ctx = session.get("context") or {}
             record_interview(
                 student_id,
-                ctx.get("domain") or "",
+                ctx.get("domain") or "Resume-based",
                 ctx.get("job_description") or "",
                 final_report,
                 emotion_summary,

@@ -4,11 +4,13 @@ import { httpClient } from "@shared/api/httpClient";
 const BASE = "/api/interview-simulation";
 
 export const interviewApi = {
-  start: (resumeFile, jobDescription, domain) => {
+  start: (resumeFile, jobDescription, domain, jobDescriptionFile) => {
     const form = new FormData();
     form.append("resume", resumeFile);
-    form.append("job_description", jobDescription);
-    form.append("domain", domain);
+    // Role, typed JD and JD file are all optional - only send what the user gave.
+    if (jobDescription?.trim()) form.append("job_description", jobDescription.trim());
+    if (domain?.trim()) form.append("domain", domain.trim());
+    if (jobDescriptionFile) form.append("job_description_file", jobDescriptionFile);
     return httpClient.post(`${BASE}/sessions`, form).then((r) => r.data);
   },
 
